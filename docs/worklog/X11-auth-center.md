@@ -1,6 +1,6 @@
 # X11 统一账号授权中心与弹性出口
 
-- 状态：in_progress
+- 状态：done（源码与必要运行验证已交付任务分支，PR／合入／部署分别记录）
 - 开工：2026-11-29 UTC
 - 负责人：主控 lead 集成、运行验证与全局文档；web-integrate 完成前端收拢，bff-integrate 接续真实会话／下载验证
 - 分支：task/X11-auth-center，基于已有 X11 账号接入源码创建独立工作树，原工作区首页与语言编辑保留
@@ -52,4 +52,10 @@ Rust首轮产品编译定位 `ExposeSecret` 名称导入，修正后通过。Pro
 
 ## 当前接续
 
-实际BFF浏览器最终交互／截图、最终差异审阅和源码交付继续推进。私有隔离运行数据、凭据和程序留在临时目录；真实第三方账号登录、生产部署均为 `not_run`，远端分支／PR／合入状态按实际交付补记。
+真实BFF浏览器5项操作通过：页面登录、独立授权中心、当前会话回执、实际凭据下载及窄屏访问，页面异常零。[桌面](../evidence/X11-auth-center-bff.png)和[窄屏](../evidence/X11-auth-center-bff-mobile.png)截图在加载完成后保存。
+
+实现提交 [d8bb87b](https://github.com/xinchen6666/xinapi/commit/d8bb87b73b56a1ad310bbcef619e935ae541807f)已推送[任务分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center)，GitHub读取已确认。首次远端主干fetch低速超时，任务分支push成功。初次本地提交缺作者配置，采用单次Codex代理署名完成提交，仓库配置保持。
+
+最终独立只读复核在已读范围内暂无新增严重必须修复项。正式测试源码、原工作区首页与语言编辑保持。所有本轮CPR／Mihomo、BFF／转发、认证fixture、临时PostgreSQL／Redis均已停止，原有Agent2API与Magpie继续运行。私有配置和验证材料保留在运行目录，公开提交仅产品源码与脱敏证据。
+
+源码交付完成；PR、主干合入、镜像发行、第三方真实账号及目标Codex／CPA客户端实机消费、生产部署按后续实际安排分别记录。

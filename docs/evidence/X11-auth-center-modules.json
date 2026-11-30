@@ -1,6 +1,6 @@
 {
   "task": "X11-auth-center",
-  "status": "verified_local",
+  "status": "verified_and_delivered",
   "checked_at": "2026-11-30T06:22:05Z",
   "source_state": "task/X11-auth-center working tree; module checks precede full integration",
   "synthetic_data": true,
@@ -220,9 +220,7 @@
       "resolution": "Used supported RESOLVE list with an available local TLS port; rerun passed"
     }
   ],
-  "pending": [
-    "final loaded-state screenshots and task branch source delivery"
-  ],
+  "pending": [],
   "third_party_account_login": "not_run",
   "production_deployment": "not_run",
   "cpr_runtime": {
@@ -370,5 +368,27 @@
     ],
     "source": "production NewAPI/SQLite/BFF + actual CPR + synthetic upstream",
     "page_errors": []
-  }
+  },
+  "source_delivery": {
+    "branch": "task/X11-auth-center",
+    "url": "https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center",
+    "implementation_commit": "d8bb87b",
+    "push": "passed",
+    "github_readback": "passed",
+    "pull_request": "not_created",
+    "main_merge": "not_run"
+  },
+  "runtime_cleanup": {
+    "temporary_cpr_mihomo": "stopped",
+    "temporary_auth_fixture": "stopped",
+    "temporary_bff_bridge": "stopped",
+    "temporary_postgres_redis": "stopped",
+    "existing_services": "preserved"
+  },
+  "known_external_boundaries": [
+    "third-party holder account login not_run",
+    "target Codex and CPA actual client consumption not_run",
+    "production deployment not_run",
+    "permission editing revocation not separately exercised; current permission checks and session revocation covered"
+  ]
 }
