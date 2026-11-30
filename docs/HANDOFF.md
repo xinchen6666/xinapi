@@ -2,11 +2,11 @@
 
 ## 当前：X11 统一账号授权中心与弹性出口
 
-统一授权中心源码、必要运行验证及任务分支交付已完成，[源码分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center)可供审阅；PR／主干合入与生产部署分别安排。指定会话在 freegg 路由遇到 HTTP401 AUTH 后，用户选择主控接续；原模型配置保持，主控统筹 CPR／Go／Store／构建，子代理完成 Web 收拢和 BFF 联调。
+[授权中心集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)以包含当前 `main` 的已部署账号接入分支为起点，保留 ECH、双入口、七语和部署记录，再接续授权中心两笔提交。产品源码沿用已验证版本，原工作区首页和语言编辑保留。
 
-左侧独立入口、OAuth／自动登录／AT／RT／JSON导入、显式直连／订阅节点／自定义代理、保存后换出口、AES-256-GCM托管续登和六格式下载已落地。原工作区首页及语言编辑继续保留，开发位于 `task/X11-auth-center` 独立工作树。
+授权中心提供独立入口、OAuth／自动登录／AT／RT／JSON 接入、三类出口与保存后切换、AES-256-GCM 托管续登和六格式下载。完整构建与隔离业务结果见[工作日志](worklog/X11-auth-center.md)，主干适配后的回归见[验证记录](VALIDATION.md)。
 
-Rust全工作区检查／格式、实际CPR与New API构建、335项已有Rust凭据回归、前端1,557文件类型与52项已有回归通过。实际CPR登录与RT失效续登、AES错密钥／跨账号拒绝、Mihomo批准节点授权、撤销节点停发、发送中停用和换身份秘密清理通过；真实BFF的会话／来源／审计、六格式下载、自动登录／三种凭据导入／保存后换出口共47项通过。详细范围见[工作日志](worklog/X11-auth-center.md)与[脱敏结果](evidence/X11-auth-center-modules.json)。第三方真实账号登录、生产部署保留 `not_run`，源码分支／PR／合入状态在交付后分别补记。
+下一步在草稿 PR 审阅适配差异和 CI；主干合入、真实第三方账号验证及生产部署分别安排。
 
 ## 历史：X11 官方登录与 Token 导入
 
