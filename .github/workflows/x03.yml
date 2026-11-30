@@ -195,3 +195,26 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+      - name: Export protected candidate image
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/task/X11-auth-center-image-pack'
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -o pipefail
+          package_dir="$RUNNER_TEMP/xinapi-protected-images"
+          install -d -m 0700 "$package_dir"
+          printf '%s' 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVLVENDQXBHZ0F3SUJBZ0lVUWNTZXRPMWFOcGNBd0JCQUllSGpBSC9sbldnd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0pERWlNQ0FHQTFVRUF3d1plR2x1WVhCcExXTmhibVJwWkdGMFpTMTBjbUZ1YzJabGNqQWVGdzB5TmpFeApNekF3T1RBM01ESmFGdzB5TmpFeU1ETXdPVEEzTURKYU1DUXhJakFnQmdOVkJBTU1HWGhwYm1Gd2FTMWpZVzVrCmFXUmhkR1V0ZEhKaGJuTm1aWEl3Z2dHaU1BMEdDU3FHU0liM0RRRUJBUVVBQTRJQmp3QXdnZ0dLQW9JQmdRREsKUzJuRjQ0amp5VCs4TzhXaGNtNUtMNUl0RUlvMW1KSW1XZDlVVEpPUGZtVzB6dnhVTkZlYjR5bWJiMG1pbk5QNApBUUVWdW0wQzE5NWJONy83L3hHWGhiU2lhOVlIWWlqRnBGWENQbS9oMWk3dVpIS2dYQk8wVFM2SUR1bFEyMmFsCmU1dzRKNFhjaXpNMEkrcER4Yk1DeFdxYU1iSjNCWDVTQzNjcXBnTzZQakM0eUQ0Y282b0t5R253bkttYVYvdzYKYTFLa25tTEtPUWUvVjJIanZ3eXkyYW1GTFY2NnZyLzRhVnd0dzVDNWFEN2l6MHhoMnZrbHhHWHlyelNaVHphUgpVckZzakx6N3JZTnBSemgrbVV2Nk1sN1dNUXZWWHFyYVFPY25KMjBheWN2N3k3Wm5LMndrVUMyYXlwNE03ZmF0Cnp2amQxMWdUd1lPZHExL01sMWR3R2ZTOGtwSG9IY3l6clpZdWFSa2dwTkpsMGdVd2pWbUxRYjdBYXVxZGRmOXcKWFRCZlh3dzBmSmRpY05ZblErdlFRTGdpT0VDb2lqVDdhQmluWktUYWFOL3BZNkV0VTJ4SC9qdjJoTUxTbUdlYQp4clhrZGVJYzVVTGZvdUFrMjBCNll5cnFGMEUva0RKRVIzOTJTZWpMSzJnbTVnaXMwMzd4Nnd0VGlVSWxWcEVDCkF3RUFBYU5UTUZFd0hRWURWUjBPQkJZRUZPQWMvTk1BYUl1SlkyWXVSTkk4cVRKTmpJemFNQjhHQTFVZEl3UVkKTUJhQUZPQWMvTk1BYUl1SlkyWXVSTkk4cVRKTmpJemFNQThHQTFVZEV3RUIvd1FGTUFNQkFmOHdEUVlKS29aSQpodmNOQVFFTEJRQURnZ0dCQUczZkFDR1lsRHRtK3AyaGM0YXpvcjlJWk5QUTdrcjZ6TEVtSTZNbFRidTgvcjJUCjVOTThCOUtyVCs3V1MxNmVyK2phL2lkWTV4anhyd21OSitXOFhFNjJCSlBzMjYvYlEzTGJlM25XT1NmTmVQZGQKbHRld3VOdWdSM245aFRGYlpjcmw4MGdyVFRqMnZiaXpSNU5zSkpHNWN3L1RDR2dySnV4cTFkVHRSYVVKL29FQQpQSHhJbmN5V2JhSGlHT1g5dURnTVlOdW9vNGZWMVBJQ3JFRUJPSGNPc1hiMEVSYm9Od3FoNkVhWkl6VzIzeDF1CmhuT2xQTTViYWNkNGVEZ3dHYURXS3ZZN2k3ekZEZmQwVTBscGhyNXp5L0wyTndHVCtab2pNV29hVmZiZ1l6L3QKdjNRYlFWUWlhSmFTb1ArdlRzVUNkblFMTjd5YXRkQk9laFdleW9wbkU0cWdYZkxNaE03SFRJZ1p4blJRVjNmUApTQzNZUGFjVmNKNHVzMWpBbWk2VXJYUXgxTGRaYVcyQ3c4SzB0djkzZ3plcGRSeHpuUVJ6U1pRcTRwOEpuUkFpCm5FclgxdEtCNkFrd1IxT1gzL1lqLzZHNkdZYXY1Nm1UTnNqYnZxb0pMYU4xQWpidngrQ2RObmxFWVU5ZHBGb28KK3FEakt2c0RwZUMrODRFSVVnPT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=' | base64 --decode > "$package_dir/recipient.pem"
+          tag="xinapi/$COMPONENT:x11-auth-center-candidate-linux-amd64"
+          docker image tag "xinapi/$COMPONENT:ci" "$tag"
+          docker image save "$tag" | gzip -1 | openssl cms -encrypt -binary -stream \
+            -outform DER -aes-256-gcm -out "$package_dir/$COMPONENT.tar.gz.cms" \
+            "$package_dir/recipient.pem"
+      - name: Upload encrypted candidate image
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/task/X11-auth-center-image-pack'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: xinapi-x11-auth-center-${{ matrix.component }}-linux-amd64-protected
+          path: ${{ runner.temp }}/xinapi-protected-images/${{ matrix.component }}.tar.gz.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
