@@ -16,6 +16,8 @@ pub struct StartOAuthOperation {
     pub account_id: Option<String>,
     pub source_id: Option<String>,
     pub node_id: Option<String>,
+    pub egress_mode: Option<String>,
+    pub proxy_id: Option<String>,
 }
 
 /// Token 只随本次请求传递，持久操作保留归属与节点事实
@@ -25,9 +27,18 @@ pub struct ImportManagedToken {
     pub operation_id: String,
     pub provider: String,
     pub name: String,
-    pub source_id: String,
-    pub node_id: String,
-    pub access_token: String,
+    pub account_id: Option<String>,
+    pub source_id: Option<String>,
+    pub node_id: Option<String>,
+    pub egress_mode: Option<String>,
+    pub proxy_id: Option<String>,
+    pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub id_token: Option<String>,
+    pub oauth_client_id: Option<String>,
+    pub oauth_scope: Option<String>,
+    pub data: Option<gateway_core::account::OpaqueProviderData>,
+    pub api_key: Option<String>,
 }
 
 /// 私有操作事实仅经服务层投影，flow与入口凭据保持服务端持有
@@ -36,7 +47,8 @@ pub struct OAuthOperation {
     pub request: StartOAuthOperation,
     pub owner: MutationActor,
     pub planned_account_id: String,
-    pub node: RouteNode,
+    pub node: Option<RouteNode>,
+    pub egress_mode: String,
     pub observation: Option<RouteObservation>,
     pub source_revision: u64,
     pub proxy_id: String,
@@ -85,10 +97,11 @@ impl OAuthOperation {
             provider: Some(self.request.provider.clone()),
             account_id: Some(self.planned_account_id.clone()),
             expires_at: Some(self.expires_at),
-            source_id: Some(self.node.source_id.clone()),
-            node_id: Some(self.node.node_id.clone()),
-            version_id: Some(self.node.version_id.clone()),
-            proxy_id: Some(self.proxy_id.clone()),
+            egress_mode: Some(self.egress_mode.clone()),
+            source_id: self.node.as_ref().map(|node| node.source_id.clone()),
+            node_id: self.node.as_ref().map(|node| node.node_id.clone()),
+            version_id: self.node.as_ref().map(|node| node.version_id.clone()),
+            proxy_id: (!self.proxy_id.is_empty()).then(|| self.proxy_id.clone()),
             route_generation: self.route_generation,
             authorization_url: if with_authorization_url && status == "pending" {
                 self.authorization_url.clone()
@@ -114,6 +127,7 @@ pub struct OAuthOperationView {
     pub provider: Option<String>,
     pub account_id: Option<String>,
     pub expires_at: Option<DateTime<Utc>>,
+    pub egress_mode: Option<String>,
     pub source_id: Option<String>,
     pub node_id: Option<String>,
     pub version_id: Option<String>,
@@ -142,6 +156,7 @@ impl OAuthOperationView {
             provider: None,
             account_id: None,
             expires_at: None,
+            egress_mode: None,
             source_id: None,
             node_id: None,
             version_id: None,

@@ -12,6 +12,7 @@
     },
     "cpr": {
       "context": "services/codex-proxy-rs",
+      "auth_helper_context": "services/auth-helper",
       "dockerfile": "deploy/docker/cpr.Dockerfile",
       "dockerignore": "services/codex-proxy-rs/deploy/Dockerfile.dockerignore",
       "target": "runtime",

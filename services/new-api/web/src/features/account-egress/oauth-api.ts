@@ -80,13 +80,18 @@ export async function getAccountOAuthReceipt(
 }
 
 export async function startAccountOAuth(
-  input: AccountOAuthStart
+  input: AccountOAuthStart,
+  sessionId?: string
 ): Promise<AccountOAuthStarted> {
   try {
     const response = await api.post<Response<AccountOAuthStarted>>(
       operationsPath,
       input,
-      { singleUseAuthorization: true, skipBusinessError: true }
+      {
+        singleUseAuthorization: true,
+        expectedDashboardSession: sessionId,
+        skipBusinessError: true,
+      }
     )
     return requireServerSuccess(response.data).data
   } catch (error) {

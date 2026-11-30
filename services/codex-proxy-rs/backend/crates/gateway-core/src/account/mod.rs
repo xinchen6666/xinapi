@@ -6,7 +6,12 @@ pub use error_protection::*;
 mod fast_mode;
 pub use fast_mode::FastMode;
 mod location;
+mod login;
 pub use location::{InvalidRequestLocation, OpenAiRequestCountry, RequestLocation};
+pub use login::{
+    AccountLoginCredentials, AccountLoginError, AccountLoginExecutor, AccountLoginTokens,
+    LoginCredentialStore,
+};
 mod model;
 mod model_access;
 pub use model_access::{

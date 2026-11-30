@@ -30,6 +30,11 @@ func cprOAuthResponse(c *gin.Context, data any, err error) {
 		common.ApiSuccess(c, data)
 		return
 	}
+	var exposed *service.CPRManagementError
+	if errors.As(err, &exposed) {
+		common.ApiErrorStatus(c, exposed.Status, common.NewMessage(exposed.Message), gin.H{"code": exposed.Code})
+		return
+	}
 	status, code, message := http.StatusServiceUnavailable, "account_authorization_unavailable", "Account authorization service is unavailable"
 	switch {
 	case errors.Is(err, model.ErrCprOAuthMissing), errors.Is(err, model.ErrCprOAuthOwner):
@@ -38,7 +43,7 @@ func cprOAuthResponse(c *gin.Context, data any, err error) {
 		status, code, message = http.StatusConflict, "account_authorization_changed", "Account authorization has changed. Start a new operation."
 	case errors.Is(err, model.ErrCprOAuthForbidden):
 		status, code, message = http.StatusForbidden, "account_authorization_forbidden", "Account authorization permission is required"
-	case errors.Is(err, model.ErrUserSessionInactive):
+	case errors.Is(err, model.ErrUserSessionInactive), errors.Is(err, service.ErrLoginSessionRevoked), errors.Is(err, service.ErrLoginSessionInvalid):
 		status, code, message = http.StatusUnauthorized, "account_authorization_session_required", "A dashboard login session is required"
 	}
 	common.ApiErrorStatus(c, status, common.NewMessage(message), gin.H{"code": code})
@@ -62,10 +67,8 @@ func StartCprOAuthOperation(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 	var input service.CprOAuthStartInput
-	if err := common.DecodeJsonBody(c.Request.Body, &input); err != nil {
-		cprOAuthInvalid(c)
+	if !decodeAccountEgressCommand(c, &input, 16<<10) {
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
@@ -73,20 +76,9 @@ func StartCprOAuthOperation(c *gin.Context) {
 		cprOAuthInvalid(c)
 		return
 	}
-	if input.AccountID != "" {
-		if len(input.AccountID) > 256 || !strings.HasPrefix(input.AccountID, "acct_") || strings.ContainsFunc(input.AccountID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || input.SourceID != "" || input.NodeID != "" {
-			cprOAuthInvalid(c)
-			return
-		}
-	} else {
-		source, e1 := uuid.Parse(input.SourceID)
-		node, e2 := uuid.Parse(input.NodeID)
-		if e1 != nil || e2 != nil {
-			cprOAuthInvalid(c)
-			return
-		}
-		input.SourceID = source.String()
-		input.NodeID = node.String()
+	if !normalizeCprAuthorizationEgress(input.AccountID, &input.EgressMode, &input.SourceID, &input.NodeID, &input.ProxyID) {
+		cprOAuthInvalid(c)
+		return
 	}
 	view, err := service.StartCprOAuthOperation(c.Request.Context(), identity, input)
 	cprOAuthResponse(c, view, err)
@@ -94,31 +86,49 @@ func StartCprOAuthOperation(c *gin.Context) {
 }
 
 func ImportCprAccountToken(c *gin.Context) {
+	importCprAccountCredentials(c, true)
+}
+
+func ImportCprAccountCredentials(c *gin.Context) {
+	importCprAccountCredentials(c, false)
+}
+
+func importCprAccountCredentials(c *gin.Context, legacyToken bool) {
 	identity, ok := cprOAuthIdentity(c)
 	if !ok {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 	var input service.CprTokenImportInput
-	if err := common.DecodeJsonBody(c.Request.Body, &input); err != nil {
-		cprOAuthInvalid(c)
+	if !decodeAccountEgressCommand(c, &input, 128<<10) {
 		return
 	}
+	defer clear(input.Data)
 	input.Name = strings.TrimSpace(input.Name)
-	input.AccessToken = strings.TrimSpace(input.AccessToken)
-	if input.Provider != "openai" || input.Name == "" || utf8.RuneCountInString(input.Name) > 100 || strings.ContainsFunc(input.Name, unicode.IsControl) || input.AccessToken == "" || len(input.AccessToken) > 16<<10 || strings.ContainsFunc(input.AccessToken, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+	if input.Provider != "openai" && input.Provider != "xai" || input.Name == "" || utf8.RuneCountInString(input.Name) > 100 || strings.ContainsFunc(input.Name, unicode.IsControl) {
 		cprOAuthInvalid(c)
 		return
 	}
-	source, e1 := uuid.Parse(input.SourceID)
-	node, e2 := uuid.Parse(input.NodeID)
-	if e1 != nil || e2 != nil {
+	for _, token := range []*string{&input.AccessToken, &input.RefreshToken, &input.IDToken, &input.APIKey, &input.OAuthClientID} {
+		*token = strings.TrimSpace(*token)
+		if len(*token) > 16<<10 || strings.ContainsFunc(*token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+			cprOAuthInvalid(c)
+			return
+		}
+	}
+	input.OAuthScope = strings.TrimSpace(input.OAuthScope)
+	if len(input.OAuthClientID) > 256 || len(input.OAuthScope) > 4096 || strings.ContainsFunc(input.OAuthScope, unicode.IsControl) ||
+		(len(input.Data) > 0 && common.GetJsonType(common.RawMessage(input.Data)) != "object") ||
+		(input.AccessToken == "" && input.RefreshToken == "" && input.APIKey == "" && len(input.Data) == 0) ||
+		(legacyToken && (input.Provider != "openai" || input.AccessToken == "")) {
 		cprOAuthInvalid(c)
 		return
 	}
-	input.SourceID, input.NodeID = source.String(), node.String()
+	if !normalizeCprAuthorizationEgress(input.AccountID, &input.EgressMode, &input.SourceID, &input.NodeID, &input.ProxyID) {
+		cprOAuthInvalid(c)
+		return
+	}
 	view, err := service.ImportCprAccountToken(c.Request.Context(), identity, input)
-	input.AccessToken = ""
+	input = service.CprTokenImportInput{}
 	cprOAuthResponse(c, view, err)
 	accountEgressOAuthAudit(c, "import_token", "", view, err)
 }
@@ -195,6 +205,7 @@ func accountEgressOAuthAudit(c *gin.Context, action, id string, view service.Cpr
 	if err == nil {
 		switch {
 		case action == "start" && view.Status == "pending",
+			action == "login" && view.Status == "completed",
 			action == "import_token" && view.Status == "completed",
 			action == "complete" && view.Status == "completed",
 			action == "cancel" && view.Status == "cancelled":

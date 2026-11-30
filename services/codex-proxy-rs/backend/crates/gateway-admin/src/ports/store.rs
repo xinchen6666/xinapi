@@ -222,6 +222,52 @@ pub trait AccountStore:
         account_ids: &[gateway_core::account::ProviderAccountId],
     ) -> AdminStoreResult<Vec<ProviderExportCredentialInput>>;
 
+    /// 授权中心只读出口与续登配置存在事实，沿账号目录的持久边界读取
+    async fn account_authorization_facts(
+        &self,
+        _account_ids: &[gateway_core::account::ProviderAccountId],
+    ) -> AdminStoreResult<
+        BTreeMap<String, crate::model::account_authorization::AccountAuthorizationFacts>,
+    > {
+        Ok(BTreeMap::new())
+    }
+
+    async fn commit_account_egress(
+        &self,
+        _command: crate::model::account_authorization::PreparedAccountEgress,
+        _context: &MutationContext,
+    ) -> AdminStoreResult<crate::model::account_authorization::AccountEgressResult> {
+        Err(AdminStoreError::new(
+            AdminStoreErrorKind::Unavailable,
+            "account egress",
+            "账号出口服务暂缺",
+        ))
+    }
+
+    /// 专用授权入口明确允许已选账号的令牌导出，普通导出合同保持原保护
+    async fn load_credentials_for_authorization_export(
+        &self,
+        provider_kind: &gateway_core::routing::ProviderKind,
+        account_ids: &[gateway_core::account::ProviderAccountId],
+    ) -> AdminStoreResult<Vec<ProviderExportCredentialInput>> {
+        self.load_credentials_for_export(provider_kind, account_ids)
+            .await
+    }
+
+    /// Provider 验证结果与加密续登秘密共用既有授权提交边界
+    async fn commit_login_authorization(
+        &self,
+        _command: AuthorizationCommit,
+        _credentials: gateway_core::account::AccountLoginCredentials,
+        _context: &MutationContext,
+    ) -> AdminStoreResult<crate::model::provider_credentials::AuthorizationCommitResult> {
+        Err(AdminStoreError::new(
+            AdminStoreErrorKind::Unavailable,
+            "account login",
+            "账号续登秘密存储服务暂缺",
+        ))
+    }
+
     /// 插件凭据读取只接收账号 ID，不接受调用方另行声明 Provider
     async fn load_credential_for_plugin(
         &self,

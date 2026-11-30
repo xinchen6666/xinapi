@@ -80,6 +80,23 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         ]
       : []
 
+  const accountAuthorizationItems: NavItem[] =
+    accountEgressItems.length > 0 &&
+    hasPermission(
+      user,
+      ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
+      ADMIN_PERMISSION_ACTIONS.AUTHORIZE
+    )
+      ? [
+          {
+            title: t('Authorization center'),
+            url: '/account-authorization',
+            icon: ShieldCheck,
+            requiredRole: ROLE.ADMIN,
+          },
+        ]
+      : []
+
   return {
     navGroups: [
       {
@@ -162,6 +179,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         title: t('Admin'),
         items: [
           ...accountEgressItems,
+          ...accountAuthorizationItems,
           {
             title: t('Channels'),
             url: '/channels',

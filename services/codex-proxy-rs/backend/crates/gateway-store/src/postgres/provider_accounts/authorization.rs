@@ -27,6 +27,7 @@ impl PgAdminAccountStore {
         &self,
         command: AuthorizationCommit,
         context: &MutationContext,
+        credentials: Option<gateway_core::account::AccountLoginCredentials>,
     ) -> AdminStoreResult<AuthorizationCommitResult> {
         if command.key.provider_kind() != command.pending.provider_kind()
             || !command.key.matches_context(context)
@@ -34,12 +35,28 @@ impl PgAdminAccountStore {
         {
             return Err(invalid_receipt());
         }
+        let login = credentials
+            .as_ref()
+            .map(|credentials| {
+                self.login_credentials
+                    .as_deref()
+                    .map(|store| (store, credentials))
+                    .ok_or_else(|| {
+                        AdminStoreError::new(
+                            AdminStoreErrorKind::Unavailable,
+                            ENTITY,
+                            "login credential encryption is unavailable",
+                        )
+                    })
+            })
+            .transpose()?;
         let mut transaction = self
             .pool
             .begin()
             .await
             .map_err(|source| unavailable_receipt().with_source(source))?;
-        let outcome = commit_authorization_in_transaction(&mut transaction, command, context).await;
+        let outcome =
+            commit_authorization_in_transaction(&mut transaction, command, context, login).await;
         match outcome {
             Ok(outcome) => {
                 transaction
@@ -71,6 +88,10 @@ async fn commit_authorization_in_transaction(
     transaction: &mut Transaction<'_, Postgres>,
     mut command: AuthorizationCommit,
     context: &MutationContext,
+    login: Option<(
+        &crate::postgres::PgLoginCredentialStore,
+        &gateway_core::account::AccountLoginCredentials,
+    )>,
 ) -> AdminStoreResult<AuthorizationCommitResult> {
     let key = &command.key;
     // 同一 flow 的竞争者先等待事务结果；Redis 租约过期不能造成第二次账号提交
@@ -109,9 +130,13 @@ async fn commit_authorization_in_transaction(
             return Err(invalid_receipt());
         }
         super::super::oauth_operations::validate_frozen(transaction, &row).await?;
-        let endpoint = row.endpoint_url.as_deref().ok_or_else(invalid_receipt)?;
-        if command.pending.outbound_proxy().map(|p| p.expose_url()) != Some(endpoint)
-            || command.pending.outbound_proxy_id() != Some(row.proxy_id.as_str())
+        let endpoint = row.endpoint_url.as_deref();
+        let expected_proxy_id = (!row.proxy_id.is_empty()).then_some(row.proxy_id.as_str());
+        if command.pending.outbound_proxy().map(|p| p.expose_url()) != endpoint
+            || command.pending.outbound_proxy_id() != expected_proxy_id
+            || command.pending.outbound_proxy().is_some_and(|proxy| {
+                u64::try_from(row.route_generation).ok() != Some(proxy.route_generation())
+            })
         {
             return Err(invalid_receipt());
         }
@@ -125,14 +150,21 @@ async fn commit_authorization_in_transaction(
             ) {
                 return Err(invalid_receipt());
             }
+            let endpoint = endpoint.ok_or_else(invalid_receipt)?;
             let proxy = gateway_core::account::OutboundProxy::parse(endpoint)
-                .map_err(|_| invalid_receipt())?;
+                .map_err(|_| invalid_receipt())?
+                .with_max_websocket_connections(command.pending.outbound_proxy().map_or(
+                    0,
+                    gateway_core::account::OutboundProxy::max_websocket_connections,
+                ));
             credential.account_id = CoreProviderAccountId::new(row.planned_account_id.clone())
                 .map_err(|_| invalid_receipt())?;
             credential.outbound_proxy = Some(proxy.clone());
-            sqlx::query("insert into outbound_proxies(id,name,proxy_url,enabled,route_generation) values($1,$2,$3,true,0)")
-                .bind(&row.proxy_id).bind(format!("Authorized route {}",row.operation_id.simple())).bind(endpoint)
-                .execute(&mut **transaction).await.map_err(|e|unavailable_receipt().with_source(e))?;
+            if row.egress_mode == "subscription_node" {
+                sqlx::query("insert into outbound_proxies(id,name,proxy_url,enabled,route_generation) values($1,$2,$3,true,0)")
+                    .bind(&row.proxy_id).bind(format!("Authorized route {}",row.operation_id.simple())).bind(endpoint)
+                    .execute(&mut **transaction).await.map_err(|e|unavailable_receipt().with_source(e))?;
+            }
             command.pending = command.pending.clone().with_outbound_proxy(Some(proxy));
         } else if !matches!(command.pending.target(),AuthorizationMutationTarget::Reauthorize{account_id} if account_id.as_str()==row.planned_account_id)
         {
@@ -142,6 +174,10 @@ async fn commit_authorization_in_transaction(
     } else {
         None
     };
+    let replaces_identity = matches!(
+        &command.credential,
+        AuthorizationCredentialCommit::Reauthorize(prepared) if prepared.replacement_identity.is_some()
+    );
     let result = match (command.pending.target(), command.credential) {
         (
             AuthorizationMutationTarget::Create { .. },
@@ -205,7 +241,7 @@ async fn commit_authorization_in_transaction(
         if result.account_id.as_str() != operation.planned_account_id {
             return Err(super::super::oauth_operations::conflict());
         }
-        if operation.is_new {
+        if operation.is_new && operation.egress_mode == "subscription_node" {
             sqlx::query("insert into managed_routes(route_id,account_id,proxy_id,generation,current_node,observation) values($1,$2,$3,1,$4,$5)")
                 .bind(operation.operation_id).bind(&operation.planned_account_id).bind(&operation.proxy_id).bind(&operation.node).bind(&operation.observation)
                 .execute(&mut **transaction).await.map_err(|e|unavailable_receipt().with_source(e))?;
@@ -214,7 +250,7 @@ async fn commit_authorization_in_transaction(
                 .execute(&mut **transaction)
                 .await
                 .map_err(|e| unavailable_receipt().with_source(e))?;
-            sqlx::query("update provider_accounts set managed_egress_required=true,outbound_proxy_id=$2,outbound_proxy_url=$3 where id=$1")
+            sqlx::query("update provider_accounts set egress_mode='subscription_node',egress_generation=1,managed_egress_required=true,outbound_proxy_id=$2,outbound_proxy_url=$3 where id=$1")
                 .bind(&operation.planned_account_id).bind(&operation.proxy_id).bind(&operation.endpoint_url)
                 .execute(&mut **transaction).await.map_err(|e|unavailable_receipt().with_source(e))?;
             let observation = operation
@@ -236,8 +272,45 @@ async fn commit_authorization_in_transaction(
             )
             .await?;
         }
+        if operation.is_new && matches!(operation.egress_mode.as_str(), "direct" | "custom_proxy") {
+            let proxy_id =
+                (operation.egress_mode == "custom_proxy").then_some(operation.proxy_id.as_str());
+            sqlx::query("update provider_accounts set egress_mode=$2,egress_generation=1,managed_egress_required=false,outbound_proxy_id=$3,outbound_proxy_url=$4 where id=$1")
+                .bind(&operation.planned_account_id).bind(&operation.egress_mode).bind(proxy_id).bind(&operation.endpoint_url)
+                .execute(&mut **transaction).await.map_err(|source|unavailable_receipt().with_source(source))?;
+        }
         sqlx::query("update managed_oauth_operations set phase='completed',receipt_flow_digest=$2,receipt_owner_digest=$3,reason=null,authorization_url=null,updated_at=now() where operation_id=$1 and phase='completing'")
             .bind(operation.operation_id).bind(key.flow_digest()).bind(key.owner_digest()).execute(&mut **transaction).await.map_err(|e|unavailable_receipt().with_source(e))?;
+    }
+    if let Some((store, credentials)) = login {
+        store
+            .persist(transaction, result.account_id.as_str(), credentials)
+            .await?;
+        super::super::managed_routes::audit(
+            transaction,
+            context,
+            gateway_admin::model::audit::MutationAuditOperation::ProviderAccountAuthorize,
+            result.account_id.as_str(),
+            &["has_login_credentials"],
+            Some(store_revision(result.config_revision)?),
+        )
+        .await?;
+    } else if replaces_identity {
+        // 账号换成新上游身份时清除旧身份的续登秘密，沿同一凭据提交事务生效
+        sqlx::query("delete from provider_account_login_credentials where account_id=$1")
+            .bind(result.account_id.as_str())
+            .execute(&mut **transaction)
+            .await
+            .map_err(|source| unavailable_receipt().with_source(source))?;
+        super::super::managed_routes::audit(
+            transaction,
+            context,
+            gateway_admin::model::audit::MutationAuditOperation::ProviderAccountReauthorize,
+            result.account_id.as_str(),
+            &["has_login_credentials"],
+            Some(store_revision(result.config_revision)?),
+        )
+        .await?;
     }
     let accounts = [StoredAccount {
         account_id: result.account_id.to_string(),

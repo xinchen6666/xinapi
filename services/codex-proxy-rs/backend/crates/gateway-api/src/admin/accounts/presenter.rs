@@ -1,7 +1,10 @@
 //! Admin 领域结果到安全 HTTP wire 的展示投影
 
 use super::*;
-use gateway_admin::model::quota_forecast::{AccountQuotaForecast, AccountQuotaForecastReport};
+use gateway_admin::model::{
+    account_authorization::AccountAuthorizationFacts,
+    quota_forecast::{AccountQuotaForecast, AccountQuotaForecastReport},
+};
 
 pub(super) fn account_page_data(
     result: AccountDirectoryPage,
@@ -59,6 +62,15 @@ pub(super) fn account_models_data(
         observed_at_display: observed_at
             .map_or_else(|| "—".to_owned(), |value| time.datetime(&value)),
     }
+}
+
+pub(super) fn apply_account_authorization_facts(
+    account: &mut AccountView,
+    facts: &AccountAuthorizationFacts,
+) {
+    account.egress_mode = Some(facts.egress_mode);
+    account.route_generation = Some(facts.route_generation);
+    account.has_login_credentials = Some(facts.has_login_credentials);
 }
 
 pub(super) fn account_view(
@@ -147,6 +159,9 @@ pub(super) fn account_view(
         weight: account.weight.get(),
         model_access: account.model_access,
         outbound_proxy_id: account.outbound_proxy_id,
+        egress_mode: None,
+        route_generation: None,
+        has_login_credentials: None,
         outbound_proxy_endpoint: account
             .outbound_proxy
             .as_ref()

@@ -23,6 +23,10 @@ const TOKEN_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 pub const OFFICIAL_CODEX_OAUTH_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 /// Codex Desktop 使用的官方 token endpoint
 pub const OFFICIAL_CODEX_TOKEN_ENDPOINT: &str = "https://auth.openai.com/oauth/token";
+/// Platform 登录使用的实际 OAuth client 与固定 token endpoint
+pub(crate) const OFFICIAL_PLATFORM_OAUTH_CLIENT_ID: &str = "app_2SKx67EdpoN0G6j64rFvigXD";
+pub(crate) const OFFICIAL_PLATFORM_TOKEN_ENDPOINT: &str =
+    "https://auth.openai.com/api/accounts/oauth/token";
 /// Codex Desktop loopback callback；管理员复制完整回调 URL 交回固定 complete API
 pub const OFFICIAL_CODEX_REDIRECT_URI: &str = "http://127.0.0.1:1455/auth/callback";
 const PERSONAL_ACCESS_TOKEN_WHOAMI_PATH: &str = "/api/accounts/v1/user-auth-credential/whoami";
@@ -273,6 +277,15 @@ impl fmt::Debug for RefreshUpstreamFailure {
     }
 }
 
+/// 每账号刷新结果同时携带实际 OAuth 上下文，保持既有 TokenPair 输入兼容
+#[derive(Clone, Debug)]
+pub struct AccountTokenRefresh {
+    pub tokens: TokenPair,
+    pub oauth_client_id: Option<String>,
+    pub oauth_scope: Option<String>,
+    pub reauthenticated: bool,
+}
+
 /// Codex token 刷新端口
 #[async_trait]
 pub trait TokenRefresher: Send + Sync + 'static {
@@ -286,6 +299,47 @@ pub trait TokenRefresher: Send + Sync + 'static {
             return Err(proxy_refresh_failure());
         }
         self.refresh(refresh_token).await
+    }
+
+    /// 显式客户端上下文参与刷新；默认适配仅处理既有 Codex client
+    async fn refresh_with_client(
+        &self,
+        refresh_token: &str,
+        oauth_client_id: Option<&str>,
+        proxy: Option<&gateway_core::account::OutboundProxy>,
+    ) -> Result<TokenPair, RefreshFailure> {
+        if oauth_client_id.is_some_and(|client_id| client_id != OFFICIAL_CODEX_OAUTH_CLIENT_ID) {
+            return Err(proxy_refresh_failure());
+        }
+        self.refresh_with_proxy(refresh_token, proxy).await
+    }
+
+    /// 刷新交换返回的实际客户端与 scope 随令牌组继续进入持久化边界
+    async fn refresh_with_context(
+        &self,
+        refresh_token: &str,
+        oauth_client_id: Option<&str>,
+        proxy: Option<&gateway_core::account::OutboundProxy>,
+    ) -> Result<AccountTokenRefresh, RefreshFailure> {
+        Ok(AccountTokenRefresh {
+            tokens: self
+                .refresh_with_client(refresh_token, oauth_client_id, proxy)
+                .await?,
+            oauth_client_id: oauth_client_id.map(str::to_owned),
+            oauth_scope: None,
+            reauthenticated: false,
+        })
+    }
+
+    /// 后台与手工续期共享账号生命周期；准备结果交由现有 lease/CAS 边界提交
+    async fn refresh_account(
+        &self,
+        account: &gateway_core::account::ProviderAccount,
+        refresh_token: &str,
+        oauth_client_id: Option<&str>,
+    ) -> Result<AccountTokenRefresh, RefreshFailure> {
+        self.refresh_with_context(refresh_token, oauth_client_id, account.outbound_proxy())
+            .await
     }
 }
 
@@ -423,6 +477,51 @@ impl OpenAiTokenClient {
         }
     }
 
+    async fn exchange_refresh(
+        &self,
+        refresh_token: &str,
+    ) -> Result<AccountTokenRefresh, RefreshFailure> {
+        let headers = build_codex_profile_headers(&self.profile.snapshot()).map_err(|source| {
+            RefreshFailure::Transport {
+                redacted: false,
+                source: Some(source.into()),
+                message: Some("OpenAI OAuth refresh profile is invalid".to_owned()),
+                upstream: None,
+            }
+        })?;
+        gateway_egress::admit(self.outbound_proxy.as_ref())
+            .await
+            .map_err(|_| proxy_refresh_failure())?;
+        let response = self
+            .client
+            .post(&self.config.token_endpoint)
+            .headers(headers)
+            .json(&RefreshTokenRequest {
+                client_id: self.config.client_id.as_str(),
+                grant_type: "refresh_token",
+                refresh_token,
+            })
+            .send()
+            .await
+            .map_err(refresh_transport_failure)?;
+        let (status, body) = read_bounded_response(response).await?;
+        if !status.is_success() {
+            let mut failure = classify_refresh_failure(status, &body);
+            failure.redact_refresh_token(refresh_token);
+            return Err(failure);
+        }
+        parse_token_refresh(&body, &self.config.client_id).map_err(|source| {
+            RefreshFailure::Transport {
+                redacted: true,
+                source: Some(source),
+                message: Some(
+                    "OpenAI OAuth refresh returned an invalid success response".to_owned(),
+                ),
+                upstream: None,
+            }
+        })
+    }
+
     pub(crate) async fn personal_access_token_metadata(
         &self,
         access_token: &str,
@@ -518,6 +617,7 @@ struct RefreshTokenResponse {
     access_token: Option<String>,
     refresh_token: Option<String>,
     id_token: Option<String>,
+    scope: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -583,6 +683,45 @@ struct AuthorizationCodeResponse {
 
 #[async_trait]
 impl TokenRefresher for OpenAiTokenClient {
+    async fn refresh_with_client(
+        &self,
+        refresh_token: &str,
+        oauth_client_id: Option<&str>,
+        proxy: Option<&gateway_core::account::OutboundProxy>,
+    ) -> Result<TokenPair, RefreshFailure> {
+        self.refresh_with_context(refresh_token, oauth_client_id, proxy)
+            .await
+            .map(|result| result.tokens)
+    }
+
+    async fn refresh_with_context(
+        &self,
+        refresh_token: &str,
+        oauth_client_id: Option<&str>,
+        proxy: Option<&gateway_core::account::OutboundProxy>,
+    ) -> Result<AccountTokenRefresh, RefreshFailure> {
+        let mut client = self
+            .with_proxy(proxy)
+            .map_err(|_| proxy_refresh_failure())?;
+        if let Some(client_id) = oauth_client_id {
+            if client_id.is_empty()
+                || client_id.len() > 512
+                || client_id
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control())
+            {
+                return Err(proxy_refresh_failure());
+            }
+            client.config.client_id = client_id.to_owned();
+            if client_id == OFFICIAL_PLATFORM_OAUTH_CLIENT_ID
+                && client.config.token_endpoint == OFFICIAL_CODEX_TOKEN_ENDPOINT
+            {
+                client.config.token_endpoint = OFFICIAL_PLATFORM_TOKEN_ENDPOINT.to_owned();
+            }
+        }
+        client.exchange_refresh(refresh_token).await
+    }
+
     async fn refresh_with_proxy(
         &self,
         refresh_token: &str,
@@ -594,45 +733,14 @@ impl TokenRefresher for OpenAiTokenClient {
                 message: "account OAuth egress unavailable".to_owned(),
                 source: Some(source.into()),
             })?
-            .refresh(refresh_token)
+            .exchange_refresh(refresh_token)
             .await
+            .map(|result| result.tokens)
     }
     async fn refresh(&self, refresh_token: &str) -> Result<TokenPair, RefreshFailure> {
-        let headers = build_codex_profile_headers(&self.profile.snapshot()).map_err(|source| {
-            RefreshFailure::Transport {
-                redacted: false,
-                source: Some(source.into()),
-                message: Some("OpenAI OAuth refresh profile is invalid".to_owned()),
-                upstream: None,
-            }
-        })?;
-        gateway_egress::admit(self.outbound_proxy.as_ref())
+        self.exchange_refresh(refresh_token)
             .await
-            .map_err(|_| proxy_refresh_failure())?;
-        let response = self
-            .client
-            .post(&self.config.token_endpoint)
-            .headers(headers)
-            .json(&RefreshTokenRequest {
-                client_id: self.config.client_id.as_str(),
-                grant_type: "refresh_token",
-                refresh_token,
-            })
-            .send()
-            .await
-            .map_err(refresh_transport_failure)?;
-        let (status, body) = read_bounded_response(response).await?;
-        if !status.is_success() {
-            let mut failure = classify_refresh_failure(status, &body);
-            failure.redact_refresh_token(refresh_token);
-            return Err(failure);
-        }
-        parse_token_pair(&body).map_err(|source| RefreshFailure::Transport {
-            redacted: true,
-            source: Some(source),
-            message: Some("OpenAI OAuth refresh returned an invalid success response".to_owned()),
-            upstream: None,
-        })
+            .map(|result| result.tokens)
     }
 }
 
@@ -742,7 +850,10 @@ async fn read_bounded_response(
 #[error("OpenAI OAuth ID token claims are invalid")]
 struct InvalidRefreshClaims;
 
-fn parse_token_pair(body: &[u8]) -> Result<TokenPair, gateway_core::error::ErrorSource> {
+fn parse_token_refresh(
+    body: &[u8],
+    client_id: &str,
+) -> Result<AccountTokenRefresh, gateway_core::error::ErrorSource> {
     let tokens = serde_json::from_slice::<RefreshTokenResponse>(body)
         .map_err(gateway_core::error::ErrorSource::new)?;
     if tokens
@@ -752,12 +863,21 @@ fn parse_token_pair(body: &[u8]) -> Result<TokenPair, gateway_core::error::Error
     {
         return Err(InvalidRefreshClaims.into());
     }
-    Ok(TokenPair {
-        access_token: tokens.access_token,
-        // OAuth 刷新响应可能省略未变更的 RT；缺失时由调用方保留当前值
-        refresh_token: tokens.refresh_token,
-        // 官方刷新响应允许省略 ID token；缺失时由调用方保留当前值
-        id_token: tokens.id_token,
+    if tokens.scope.as_deref().is_some_and(|scope| {
+        scope.is_empty() || scope.len() > 2048 || scope.chars().any(char::is_control)
+    }) {
+        return Err(InvalidRefreshClaims.into());
+    }
+    Ok(AccountTokenRefresh {
+        tokens: TokenPair {
+            access_token: tokens.access_token,
+            // 刷新响应省略的字段由账号生命周期调用方保留当前值
+            refresh_token: tokens.refresh_token,
+            id_token: tokens.id_token,
+        },
+        oauth_client_id: Some(client_id.to_owned()),
+        oauth_scope: tokens.scope,
+        reauthenticated: false,
     })
 }
 

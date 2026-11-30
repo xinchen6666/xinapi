@@ -16,10 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
+import { EgressModeLabel } from '@/features/account-authorization/components/egress-mode-label'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
@@ -47,15 +49,28 @@ export function OAuthReceiptFacts(props: { receipt: AccountOAuthReceipt }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const receipt = props.receipt
-  const fields = [
+  const nodeFields: Array<[string, ReactNode]> = []
+  if (
+    receipt.egress_mode === 'subscription_node' ||
+    receipt.egress_mode == null
+  ) {
+    nodeFields.push(
+      [t('Approved source'), receipt.source_id || '—'],
+      [t('Approved node'), receipt.node_id || '—'],
+      [t('Connection version'), receipt.version_id || '—']
+    )
+  }
+  const fields: Array<[string, ReactNode]> = [
     [t('Provider'), receipt.provider === 'openai' ? 'OpenAI' : 'xAI'],
     [
       t('Account ID'),
       receipt.status === 'completed' ? receipt.account_id || '—' : '—',
     ],
-    [t('Approved source'), receipt.source_id || '—'],
-    [t('Approved node'), receipt.node_id || '—'],
-    [t('Connection version'), receipt.version_id || '—'],
+    [
+      t('Account egress'),
+      <EgressModeLabel key='mode' mode={receipt.egress_mode} />,
+    ],
+    ...nodeFields,
     [t('Egress ID'), receipt.proxy_id || '—'],
     [t('Route generation'), formatNumber(receipt.route_generation, locale)],
     [

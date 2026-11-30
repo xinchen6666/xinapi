@@ -31,6 +31,13 @@ import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { AccountCredentialExportDialog } from '@/features/account-authorization/components/account-credential-export-dialog'
+import { AccountEgressSwitchDialog } from '@/features/account-authorization/components/account-egress-switch-dialog'
+import { EgressModeLabel } from '@/features/account-authorization/components/egress-mode-label'
+import {
+  accountSupportsCredentialExport,
+  accountSupportsOAuth,
+} from '@/features/account-authorization/lib/capabilities'
 import { toIntlLocale } from '@/i18n/languages'
 import {
   ADMIN_PERMISSION_ACTIONS,
@@ -69,13 +76,15 @@ type AccountCommand =
   | { kind: 'quota' }
 
 export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const user = useAuthStore((state) => state.auth.user)
   const sessionId = useAuthStore((state) => state.auth.session?.sid ?? '')
   const userId = user?.id
   const queryClient = useQueryClient()
   const [confirmEnabled, setConfirmEnabled] = useState<boolean | null>(null)
   const [editGroups, setEditGroups] = useState<AccountGroup[] | null>(null)
+  const [switchingEgress, setSwitchingEgress] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const canRead = hasPermission(
     user,
     ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
@@ -114,7 +123,13 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
         throw error
       }
     },
-    enabled: canRead && !!userId && !!sessionId && detail.isSuccess,
+    enabled:
+      canRead &&
+      !!userId &&
+      !!sessionId &&
+      detail.isSuccess &&
+      (detail.data.account.egressMode === 'subscription_node' ||
+        detail.data.account.egressMode == null),
     retry: false,
     gcTime: 0,
     meta: { errorToast: false },
@@ -150,7 +165,7 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
     meta: { errorToast: false },
   })
   const busy = useIsMutating({ mutationKey, exact: true }) > 0
-  const account = detail.isSuccess ? detail.data.account : undefined
+  const account = detail.data?.account
   const canManage = hasPermission(
     user,
     ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
@@ -223,19 +238,75 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
         <section className='space-y-3 rounded-lg border p-3'>
           <div className='flex flex-wrap items-center justify-between gap-2'>
             <h3 className='font-semibold'>{t('Account settings')}</h3>
-            {canManage && (
-              <Button
-                size='sm'
-                variant='outline'
-                disabled={actionsDisabled}
-                onClick={() => {
-                  change.reset()
-                  setConfirmEnabled(!account.enabled)
-                }}
-              >
-                {account.enabled ? t('Disable account') : t('Enable account')}
-              </Button>
-            )}
+            <div className='flex flex-wrap gap-2'>
+              {canManageRoute && (
+                <Button
+                  size='sm'
+                  variant='outline'
+                  disabled={
+                    busy ||
+                    detail.isFetching ||
+                    route.isFetching ||
+                    needsRefresh
+                  }
+                  onClick={async () => {
+                    if (busy || detail.isFetching || needsRefresh) return
+                    const latest = await detail.refetch()
+                    if (latest.isSuccess) {
+                      if (
+                        latest.data.account.egressMode === 'subscription_node'
+                      ) {
+                        await route.refetch()
+                      }
+                      setSwitchingEgress(true)
+                    }
+                  }}
+                >
+                  {t('Switch account egress')}
+                </Button>
+              )}
+              {canAuthorize && accountSupportsOAuth(account) && (
+                <Button
+                  size='sm'
+                  variant='outline'
+                  disabled={busy || detail.isFetching}
+                  onClick={() => {
+                    if (accountSupportsOAuth(account)) {
+                      props.onReauthorize({
+                        account_id: account.id,
+                        provider: account.provider,
+                        name: account.name,
+                      })
+                    }
+                  }}
+                >
+                  {t('Reauthorize upstream account')}
+                </Button>
+              )}
+              {canAuthorize && accountSupportsCredentialExport(account) && (
+                <Button
+                  size='sm'
+                  variant='outline'
+                  disabled={busy || detail.isFetching}
+                  onClick={() => setExporting(true)}
+                >
+                  {t('Export credentials')}
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  size='sm'
+                  variant='outline'
+                  disabled={actionsDisabled}
+                  onClick={() => {
+                    change.reset()
+                    setConfirmEnabled(!account.enabled)
+                  }}
+                >
+                  {account.enabled ? t('Disable account') : t('Enable account')}
+                </Button>
+              )}
+            </div>
           </div>
           <dl className='grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2'>
             <div>
@@ -257,6 +328,33 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
                 </Badge>
               </dd>
             </div>
+            <div>
+              <dt>{t('Account egress')}</dt>
+              <dd>
+                <EgressModeLabel mode={account.egressMode} />
+              </dd>
+            </div>
+            {account.routeGeneration != null && (
+              <div>
+                <dt>{t('Route generation')}</dt>
+                <dd>
+                  {formatNumber(
+                    account.routeGeneration,
+                    toIntlLocale(i18n.resolvedLanguage || i18n.language)
+                  )}
+                </dd>
+              </div>
+            )}
+            {account.hasLoginCredentials != null && (
+              <div>
+                <dt>{t('Automatic relogin credentials')}</dt>
+                <dd>
+                  {account.hasLoginCredentials
+                    ? t('Configured')
+                    : t('Pending configuration')}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>{t('Egress ID')}</dt>
               <dd className='break-all'>{account.outboundProxyId ?? '—'}</dd>
@@ -321,16 +419,17 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
             if (!actionsDisabled) change.mutate({ kind: 'quota' })
           }}
         />
-        <ManagedRoutePanel
-          account={account}
-          userId={userId}
-          sessionId={sessionId}
-          route={route}
-          mutationKey={mutationKey}
-          canManage={canManageRoute}
-          canAuthorize={canAuthorize}
-          onReauthorize={props.onReauthorize}
-        />
+        {(account.egressMode === 'subscription_node' ||
+          account.egressMode == null) && (
+          <ManagedRoutePanel
+            account={account}
+            userId={userId}
+            sessionId={sessionId}
+            route={route}
+            mutationKey={mutationKey}
+            canManage={canManageRoute}
+          />
+        )}
         {editGroups && canManage && (
           <AccountGroupEditor
             userId={userId}
@@ -383,22 +482,55 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
     )
   }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) props.onClose()
-      }}
-      title={t('Account details')}
-      description={<span className='break-all'>{props.account.name}</span>}
-      footer={
-        <Button variant='outline' disabled={busy} onClick={props.onClose}>
-          {t('Close')}
-        </Button>
-      }
-      contentClassName='sm:max-w-3xl'
-    >
-      {content}
-    </Dialog>
+    <>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !busy) props.onClose()
+        }}
+        title={t('Account details')}
+        description={<span className='break-all'>{props.account.name}</span>}
+        footer={
+          <Button variant='outline' disabled={busy} onClick={props.onClose}>
+            {t('Close')}
+          </Button>
+        }
+        contentClassName='sm:max-w-3xl'
+      >
+        {content}
+      </Dialog>
+      {account &&
+        canRead &&
+        userId &&
+        sessionId &&
+        switchingEgress &&
+        canManageRoute && (
+          <AccountEgressSwitchDialog
+            account={account}
+            currentNode={route.data?.current}
+            userId={userId}
+            sessionId={sessionId}
+            mutationKey={mutationKey}
+            onClose={() => setSwitchingEgress(false)}
+            onReload={async () => {
+              const latest = await detail.refetch()
+              return latest.isSuccess
+            }}
+          />
+        )}
+      {account &&
+        canRead &&
+        sessionId &&
+        exporting &&
+        canAuthorize &&
+        accountSupportsCredentialExport(account) && (
+          <AccountCredentialExportDialog
+            accounts={[account]}
+            sessionId={sessionId}
+            onClose={() => setExporting(false)}
+          />
+        )}
+    </>
   )
 }
 

@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -41,23 +41,34 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { EgressSelector } from '@/features/account-authorization/components/egress-selector'
+import {
+  authorizationStartSchema,
+  accountEgressTarget,
+  EMPTY_EGRESS,
+  type AuthorizationStartValues,
+} from '@/features/account-authorization/lib/schema'
 import { getServerErrorMessage } from '@/lib/server-error-message'
 
-import {
-  accountOAuthStartSchema,
-  type AccountOAuthStartValues,
-} from './lib/oauth-schema'
 import { AccountOAuthError, startAccountOAuth } from './oauth-api'
-import { OAuthNodeFields } from './oauth-node-fields'
-import type { AccountOAuthStarted, AccountOAuthTarget } from './oauth-types'
+import type {
+  AccountOAuthStart,
+  AccountOAuthStarted,
+  AccountOAuthTarget,
+} from './oauth-types'
 
 type Props = {
   target?: AccountOAuthTarget
+  initialValues?: AuthorizationStartValues
   userId: number
   sessionId: string
   onClose: () => void
-  onStarted: (receipt: AccountOAuthStarted) => void
-  onReadReceipts: () => void
+  onStarted: (
+    receipt: AccountOAuthStarted,
+    values: AuthorizationStartValues
+  ) => void
+  onReadReceipts: (values: AuthorizationStartValues) => void
+  onAutomaticLogin?: (values: AuthorizationStartValues) => void
   onAccessDenied: () => void
 }
 
@@ -66,40 +77,48 @@ export function OAuthStartDialog(props: Props) {
   const submitted = useRef(false)
   const [attempted, setAttempted] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
-  const form = useForm<AccountOAuthStartValues>({
-    resolver: zodResolver(accountOAuthStartSchema),
+  const form = useForm<AuthorizationStartValues>({
+    resolver: zodResolver(authorizationStartSchema),
     defaultValues: {
-      provider: props.target?.provider ?? 'openai',
-      name: props.target?.name ?? '',
-      source_id: '',
-      node_id: '',
+      provider:
+        props.target?.provider ?? props.initialValues?.provider ?? 'openai',
+      name: props.target?.name ?? props.initialValues?.name ?? '',
+      egress: props.target
+        ? undefined
+        : (props.initialValues?.egress ?? { ...EMPTY_EGRESS }),
     },
   })
+  const provider = useWatch({ control: form.control, name: 'provider' })
   const start = useMutation({
-    mutationFn: startAccountOAuth,
+    mutationFn: (input: Parameters<typeof startAccountOAuth>[0]) =>
+      startAccountOAuth(input, props.sessionId),
+    networkMode: 'always',
     retry: false,
     gcTime: 0,
     meta: { errorToast: false },
   })
   const submit = form.handleSubmit(async (values) => {
     if (submitted.current) return
-    if (!props.target && (!values.source_id || !values.node_id)) {
-      form.setError(!values.source_id ? 'source_id' : 'node_id', {
-        type: 'required',
-      })
+    const input: AccountOAuthStart = {
+      provider: props.target?.provider ?? values.provider,
+      name: values.name,
+    }
+    if (props.target) input.account_id = props.target.account_id
+    else if (values.egress) {
+      Object.assign(input, accountEgressTarget(values.egress))
+    } else {
+      form.setError('egress', { type: 'required' })
       return
     }
     submitted.current = true
     setAttempted(true)
     try {
-      const receipt = await start.mutateAsync({
-        provider: props.target?.provider ?? values.provider,
+      const receipt = await start.mutateAsync(input)
+      props.onStarted(receipt, {
+        provider: input.provider,
         name: values.name,
-        ...(props.target
-          ? { account_id: props.target.account_id }
-          : { source_id: values.source_id, node_id: values.node_id }),
+        egress: values.egress ? { ...values.egress } : undefined,
       })
-      props.onStarted(receipt)
     } catch (error) {
       setErrorMessage(getServerErrorMessage(error))
       if (error instanceof AccountOAuthError && error.accessDenied) {
@@ -141,7 +160,7 @@ export function OAuthStartDialog(props: Props) {
             <Button
               type='button'
               disabled={start.isPending}
-              onClick={props.onReadReceipts}
+              onClick={() => props.onReadReceipts(form.getValues())}
             >
               {t('View authorization receipts')}
             </Button>
@@ -219,17 +238,34 @@ export function OAuthStartDialog(props: Props) {
               />
               <FieldDescription>
                 {t(
-                  'Reauthorization uses the existing account and its current managed egress.'
+                  'Reauthorization uses the existing account and its current egress.'
                 )}
               </FieldDescription>
             </Field>
           ) : (
-            <OAuthNodeFields
-              form={form}
-              userId={props.userId}
-              sessionId={props.sessionId}
-              disabled={attempted}
+            <Controller
+              control={form.control}
+              name='egress'
+              render={({ field }) => (
+                <EgressSelector
+                  value={field.value ?? EMPTY_EGRESS}
+                  onChange={field.onChange}
+                  userId={props.userId}
+                  sessionId={props.sessionId}
+                  disabled={attempted}
+                  invalid={!!form.formState.errors.egress}
+                />
+              )}
             />
+          )}
+          {provider === 'openai' && !attempted && props.onAutomaticLogin && (
+            <Button
+              type='button'
+              variant='outline'
+              onClick={() => props.onAutomaticLogin?.(form.getValues())}
+            >
+              {t('Use automatic OpenAI login')}
+            </Button>
           )}
           {errorMessage && (
             <Alert variant='destructive'>

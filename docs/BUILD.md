@@ -10,7 +10,7 @@
 - **推送到 `main`**：构建受影响的应用镜像，执行 New API `--help` 或 CPR `--version`。纯文档变更执行项目检查即可。
 - **手动运行**：构建两套应用镜像并执行相同 CLI 检查。镜像在 GitHub 托管 runner 上本地加载，发行与部署另行安排。
 
-检出的应用目录作为镜像构建上下文，各自沿用现有 Dockerfile 与排除规则。依赖和构建工具沿用各自锁定的版本；构建输入与镜像版本检查以正常构建命令及实际 CLI 输出为准。早期导入验证和制品回执工具保留作历史参考，日常工作流使用[项目检查入口](../tools/check_ci.py)。
+检出的应用目录作为镜像构建上下文，各自沿用现有 Dockerfile 与排除规则；CPR 同时纳入同一源码版本的 [轻量登录器](../services/auth-helper/NOTICE)。登录器变更会选择 CPR 镜像检查。依赖和构建工具沿用各自锁定的版本；构建输入与镜像版本检查以正常构建命令及实际 CLI 输出为准。早期导入验证和制品回执工具保留作历史参考，日常工作流使用[项目检查入口](../tools/check_ci.py)。
 
 ## 本机构建
 
@@ -21,16 +21,20 @@ docker buildx build --load --platform linux/amd64 \
   -f deploy/docker/new-api.Dockerfile -t xinapi/new-api:x04-local services/new-api
 ```
 
-CPR 使用 `runtime` 目标，按所选源码的 `release/version.yaml` 填入 `CPR_VERSION`。先设置以下 `version`，再构建：
+CPR 使用 `runtime` 目标，按所选已提交源码的 `release/version.yaml` 填入 `CPR_VERSION`。配方和两个源码目录从同一 `HEAD` 准备至临时上下文，登录器随后安装到 CPR 容器内的独立 Python 环境：
 
 ```bash
 version=3.54.2
 recipe_dir=$(mktemp -d)
-cp deploy/docker/cpr.Dockerfile "$recipe_dir/Dockerfile"
-cp services/codex-proxy-rs/deploy/Dockerfile.dockerignore "$recipe_dir/Dockerfile.dockerignore"
+context_dir="$recipe_dir/context"
+mkdir -p "$context_dir/auth-helper"
+git archive --format=tar HEAD:services/codex-proxy-rs | tar -x -C "$context_dir"
+git archive --format=tar HEAD:services/auth-helper | tar -x -C "$context_dir/auth-helper"
+git show HEAD:deploy/docker/cpr.Dockerfile > "$recipe_dir/Dockerfile"
+git show HEAD:services/codex-proxy-rs/deploy/Dockerfile.dockerignore > "$recipe_dir/Dockerfile.dockerignore"
 docker buildx build --load --platform linux/amd64 --target runtime \
   --build-arg "CPR_VERSION=$version" \
-  -f "$recipe_dir/Dockerfile" -t xinapi/cpr:x04-local services/codex-proxy-rs
+  -f "$recipe_dir/Dockerfile" -t xinapi/cpr:x04-local "$context_dir"
 docker run --rm --network none --read-only xinapi/cpr:x04-local --version
 ```
 

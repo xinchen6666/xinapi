@@ -32,6 +32,7 @@ fn account_capacity(
 pub struct PgAdminAccountStore {
     pub(super) pool: PgPool,
     pub(super) accounts: PgProviderAccountRepository,
+    pub(super) login_credentials: Option<Arc<crate::postgres::PgLoginCredentialStore>>,
     observability: PgObservabilityRepository,
     control_plane: PgControlPlaneRepository,
     cooldowns: Option<Arc<dyn ProviderCooldownPort>>,
@@ -53,6 +54,7 @@ impl PgAdminAccountStore {
         Self {
             pool: pool.clone(),
             accounts,
+            login_credentials: None,
             observability: PgObservabilityRepository::new(
                 pool.clone(),
                 None,
@@ -63,6 +65,71 @@ impl PgAdminAccountStore {
             cooldowns,
             query_budget,
         }
+    }
+
+    /// 登录秘密仓储由 Host 组装后共享给 Admin 提交与 Provider 续登
+    #[must_use]
+    pub fn with_login_credentials(
+        mut self,
+        credentials: Arc<crate::postgres::PgLoginCredentialStore>,
+    ) -> Self {
+        self.login_credentials = Some(credentials);
+        self
+    }
+
+    async fn export_credentials(
+        &self,
+        provider_kind: &ProviderKind,
+        account_ids: &[CoreProviderAccountId],
+        authorization_center: bool,
+    ) -> AdminStoreResult<Vec<ProviderExportCredentialInput>> {
+        let ids = account_ids
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect::<Vec<_>>();
+        validate_admin_account_ids(&ids).map_err(|error| admin_store_error(ENTITY, error))?;
+        let mut credentials = Vec::with_capacity(account_ids.len());
+        for account_id in account_ids {
+            let record = self
+                .accounts
+                .load_provider_account(account_id.as_str())
+                .await
+                .map_err(|error| admin_store_error(ENTITY, error))?
+                .ok_or_else(|| {
+                    AdminStoreError::new(
+                        AdminStoreErrorKind::NotFound,
+                        ENTITY,
+                        "one or more exported credentials are missing",
+                    )
+                })?;
+            if record.summary.provider_kind != provider_kind.as_str() {
+                return Err(AdminStoreError::new(
+                    AdminStoreErrorKind::NotFound,
+                    ENTITY,
+                    "one or more exported credentials belong to another Provider",
+                ));
+            }
+            if !authorization_center
+                && record
+                    .summary
+                    .outbound_proxy
+                    .as_ref()
+                    .is_some_and(|proxy| proxy.route_generation() > 0)
+            {
+                return Err(AdminStoreError::new(
+                    AdminStoreErrorKind::Conflict,
+                    ENTITY,
+                    "managed entry credentials stay server-side",
+                ));
+            }
+            credentials.push(ProviderExportCredentialInput {
+                account: admin_account_record(record.summary)?,
+                provider_material: ProviderDocument::new(OpaqueProviderData::new(
+                    record.provider_credentials_json.fields().clone(),
+                )),
+            });
+        }
+        Ok(credentials)
     }
 
     async fn usage_observations(
@@ -547,52 +614,34 @@ impl AccountStore for PgAdminAccountStore {
         provider_kind: &ProviderKind,
         account_ids: &[CoreProviderAccountId],
     ) -> AdminStoreResult<Vec<ProviderExportCredentialInput>> {
-        let ids = account_ids
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect::<Vec<_>>();
-        validate_admin_account_ids(&ids).map_err(|error| admin_store_error(ENTITY, error))?;
-        let mut credentials = Vec::with_capacity(account_ids.len());
-        for account_id in account_ids {
-            let record = self
-                .accounts
-                .load_provider_account(account_id.as_str())
-                .await
-                .map_err(|error| admin_store_error(ENTITY, error))?
-                .ok_or_else(|| {
-                    AdminStoreError::new(
-                        AdminStoreErrorKind::NotFound,
-                        ENTITY,
-                        "one or more exported credentials do not exist",
-                    )
-                })?;
-            if record.summary.provider_kind != provider_kind.as_str() {
-                return Err(AdminStoreError::new(
-                    AdminStoreErrorKind::NotFound,
-                    ENTITY,
-                    "one or more exported credentials belong to another Provider",
-                ));
-            }
-            if record
-                .summary
-                .outbound_proxy
-                .as_ref()
-                .is_some_and(|proxy| proxy.route_generation() > 0)
-            {
-                return Err(AdminStoreError::new(
-                    AdminStoreErrorKind::Conflict,
-                    ENTITY,
-                    "managed entry credentials stay server-side",
-                ));
-            }
-            credentials.push(ProviderExportCredentialInput {
-                account: admin_account_record(record.summary)?,
-                provider_material: ProviderDocument::new(OpaqueProviderData::new(
-                    record.provider_credentials_json.fields().clone(),
-                )),
-            });
-        }
-        Ok(credentials)
+        self.export_credentials(provider_kind, account_ids, false)
+            .await
+    }
+
+    async fn load_credentials_for_authorization_export(
+        &self,
+        provider_kind: &ProviderKind,
+        account_ids: &[CoreProviderAccountId],
+    ) -> AdminStoreResult<Vec<ProviderExportCredentialInput>> {
+        self.export_credentials(provider_kind, account_ids, true)
+            .await
+    }
+
+    async fn account_authorization_facts(
+        &self,
+        account_ids: &[CoreProviderAccountId],
+    ) -> AdminStoreResult<
+        BTreeMap<String, gateway_admin::model::account_authorization::AccountAuthorizationFacts>,
+    > {
+        crate::postgres::account_authorization::load_facts(&self.pool, account_ids).await
+    }
+
+    async fn commit_account_egress(
+        &self,
+        command: gateway_admin::model::account_authorization::PreparedAccountEgress,
+        context: &MutationContext,
+    ) -> AdminStoreResult<gateway_admin::model::account_authorization::AccountEgressResult> {
+        crate::postgres::account_authorization::commit_egress(&self.pool, command, context).await
     }
 
     async fn load_credential_for_plugin(
@@ -637,7 +686,18 @@ impl AccountStore for PgAdminAccountStore {
         context: &MutationContext,
     ) -> AdminStoreResult<gateway_admin::model::provider_credentials::AuthorizationCommitResult>
     {
-        self.commit_authorization_once(command, context).await
+        self.commit_authorization_once(command, context, None).await
+    }
+
+    async fn commit_login_authorization(
+        &self,
+        command: AuthorizationCommit,
+        credentials: gateway_core::account::AccountLoginCredentials,
+        context: &MutationContext,
+    ) -> AdminStoreResult<gateway_admin::model::provider_credentials::AuthorizationCommitResult>
+    {
+        self.commit_authorization_once(command, context, Some(credentials))
+            .await
     }
 
     async fn authorization_receipt(

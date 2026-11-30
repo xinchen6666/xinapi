@@ -110,6 +110,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check authentication helper Python syntax
+        run: python3 -m py_compile services/auth-helper/auth_worker.py services/auth-helper/protocol.py services/auth-helper/sentinel.py
       - name: Check CPR Rust formatting
         working-directory: services/codex-proxy-rs/backend
         run: cargo fmt --all --check
@@ -167,6 +169,8 @@ jobs:
               ;;
             cpr)
               context=services/codex-proxy-rs
+              mkdir "$context/auth-helper"
+              git archive --format=tar HEAD:services/auth-helper | tar -x -C "$context/auth-helper"
               cp "$context/deploy/Dockerfile.dockerignore" "$recipe.dockerignore"
               version=$(python3 - "$context/release/version.yaml" <<'PY'
           from pathlib import Path

@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 
 import { useOAuthReceipt } from './hooks/use-oauth-receipt'
 import { OAuthReceiptContent } from './oauth-receipt-content'
+import type { AccountOAuthReceipt } from './oauth-types'
 
 type Props = {
   operationId: string
@@ -32,7 +33,7 @@ type Props = {
   sessionId: string
   onClose: () => void
   onAccessDenied: () => void
-  onNewAuthorization: () => void
+  onNewAuthorization: (receipt: AccountOAuthReceipt) => void
 }
 
 export function OAuthReceiptDialog(props: Props) {
@@ -93,8 +94,10 @@ export function OAuthReceiptDialog(props: Props) {
             {restart && (
               <Button
                 type='button'
-                disabled={pending}
-                onClick={props.onNewAuthorization}
+                disabled={pending || receipt.isFetching}
+                onClick={() => {
+                  if (receipt.data) props.onNewAuthorization(receipt.data)
+                }}
               >
                 {t('Start new authorization')}
               </Button>

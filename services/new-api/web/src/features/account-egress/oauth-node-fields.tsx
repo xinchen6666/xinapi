@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Controller, useWatch, type UseFormReturn } from 'react-hook-form'
+import { useId } from 'react'
+import { useWatch, type UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { ErrorState } from '@/components/error-state'
@@ -42,21 +43,53 @@ import {
 
 import type { AccountOAuthStartValues } from './lib/oauth-schema'
 
-type Props = {
+type NodeSelection = { source_id: string; node_id: string }
+type NodeProps = {
+  selected: NodeSelection
+  onSelectionChange: (value: NodeSelection) => void
+  userId: number
+  sessionId: string
+  disabled: boolean
+  invalid?: boolean
+}
+
+export function OAuthNodeFields(props: {
   form: UseFormReturn<AccountOAuthStartValues>
   userId: number
   sessionId: string
   disabled: boolean
+}) {
+  const source_id = useWatch({ control: props.form.control, name: 'source_id' })
+  const node_id = useWatch({ control: props.form.control, name: 'node_id' })
+  return (
+    <ApprovedNodeFields
+      selected={{ source_id, node_id }}
+      onSelectionChange={(value) => {
+        props.form.setValue('source_id', value.source_id, {
+          shouldValidate: true,
+        })
+        props.form.setValue('node_id', value.node_id, { shouldValidate: true })
+      }}
+      userId={props.userId}
+      sessionId={props.sessionId}
+      disabled={props.disabled}
+      invalid={
+        !!props.form.formState.errors.source_id ||
+        !!props.form.formState.errors.node_id
+      }
+    />
+  )
 }
 
-export function OAuthNodeFields(props: Props) {
+export function ApprovedNodeFields(props: NodeProps) {
   const { t } = useTranslation()
-  const sourceId = useWatch({ control: props.form.control, name: 'source_id' })
+  const id = useId()
+  const sourceId = props.selected.source_id
   const sources = useQuery({
     queryKey: [
       'account-egress',
       props.userId,
-      'oauth',
+      'egress-options',
       props.sessionId,
       'sources',
     ],
@@ -69,7 +102,7 @@ export function OAuthNodeFields(props: Props) {
     queryKey: [
       'account-egress',
       props.userId,
-      'oauth',
+      'egress-options',
       props.sessionId,
       'source',
       sourceId,
@@ -106,101 +139,84 @@ export function OAuthNodeFields(props: Props) {
   }
   return (
     <>
-      <Controller
-        control={props.form.control}
-        name='source_id'
-        render={({ field, fieldState }) => (
-          <Field
-            data-invalid={!!fieldState.error}
-            data-disabled={props.disabled || sources.isPending}
+      <Field
+        data-invalid={props.invalid}
+        data-disabled={props.disabled || sources.isPending}
+      >
+        <FieldLabel htmlFor={`${id}-source`}>{t('Approved source')}</FieldLabel>
+        <Select
+          items={sourceItems}
+          value={sourceId}
+          disabled={props.disabled || sources.isPending}
+          onValueChange={(value) =>
+            props.onSelectionChange({ source_id: value ?? '', node_id: '' })
+          }
+        >
+          <SelectTrigger
+            id={`${id}-source`}
+            className='w-full'
+            aria-invalid={props.invalid}
           >
-            <FieldLabel htmlFor='oauth-source'>
-              {t('Approved source')}
-            </FieldLabel>
-            <Select
-              items={sourceItems}
-              value={field.value}
-              onValueChange={(value) => {
-                field.onChange(value ?? '')
-                props.form.setValue('node_id', '')
-              }}
-              disabled={props.disabled || sources.isPending}
-            >
-              <SelectTrigger
-                id='oauth-source'
-                className='w-full'
-                aria-invalid={!!fieldState.error}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {sourceItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            {fieldState.error && (
-              <FieldError>
-                {t('Select an approved source and an available node.')}
-              </FieldError>
-            )}
-          </Field>
-        )}
-      />
-      <Controller
-        control={props.form.control}
-        name='node_id'
-        render={({ field, fieldState }) => (
-          <Field
-            data-invalid={!!fieldState.error}
-            data-disabled={props.disabled || !sourceId || detail.isPending}
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {sourceItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field
+        data-invalid={props.invalid}
+        data-disabled={props.disabled || !sourceId || detail.isPending}
+      >
+        <FieldLabel htmlFor={`${id}-node`}>{t('Approved node')}</FieldLabel>
+        <Select
+          items={nodeItems}
+          value={props.selected.node_id}
+          disabled={props.disabled || !sourceId || detail.isPending}
+          onValueChange={(value) =>
+            props.onSelectionChange({
+              source_id: sourceId,
+              node_id: value ?? '',
+            })
+          }
+        >
+          <SelectTrigger
+            id={`${id}-node`}
+            className='w-full'
+            aria-invalid={props.invalid}
           >
-            <FieldLabel htmlFor='oauth-node'>{t('Approved node')}</FieldLabel>
-            <Select
-              items={nodeItems}
-              value={field.value}
-              onValueChange={(value) => field.onChange(value ?? '')}
-              disabled={props.disabled || !sourceId || detail.isPending}
-            >
-              <SelectTrigger
-                id='oauth-node'
-                className='w-full'
-                aria-invalid={!!fieldState.error}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {nodeItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <FieldDescription>
-              {t(
-                'The selected approved node is reserved for this authorization.'
-              )}
-            </FieldDescription>
-            {fieldState.error && (
-              <FieldError>
-                {t('Select an approved source and an available node.')}
-              </FieldError>
-            )}
-            {sourceId && detail.isSuccess && nodeItems.length === 1 && (
-              <FieldDescription>
-                {t('Approve an available node in Subscription Preview first.')}
-              </FieldDescription>
-            )}
-          </Field>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {nodeItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <FieldDescription>
+          {t('The selected approved node is used as the account egress.')}
+        </FieldDescription>
+        {sourceId && detail.isSuccess && nodeItems.length === 1 && (
+          <FieldDescription>
+            {t('Approve an available node in Subscription Preview first.')}
+          </FieldDescription>
         )}
-      />
+        {props.invalid && (
+          <FieldError>
+            {t('Select an approved source and an available node.')}
+          </FieldError>
+        )}
+      </Field>
     </>
   )
 }

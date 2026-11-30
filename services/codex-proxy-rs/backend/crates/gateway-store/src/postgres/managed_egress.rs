@@ -25,6 +25,8 @@ pub struct PgManagedEgressState {
 #[derive(sqlx::FromRow)]
 struct AccountFacts {
     required: bool,
+    egress_mode: String,
+    egress_generation: i64,
     enabled: bool,
     account_proxy_id: Option<String>,
     account_proxy_url: Option<String>,
@@ -46,7 +48,7 @@ impl PgManagedEgressState {
 
     async fn account_facts(&self, account_id: &str) -> Result<AccountFacts, ManagedEgressDenied> {
         sqlx::query_as::<_, AccountFacts>(
-            "select a.managed_egress_required as required, a.enabled,
+            "select a.managed_egress_required as required, a.egress_mode, a.egress_generation, a.enabled,
                     a.outbound_proxy_id as account_proxy_id,
                     a.outbound_proxy_url as account_proxy_url,
                     p.id as proxy_id, p.enabled as proxy_enabled, p.proxy_url,
@@ -91,6 +93,123 @@ impl PgManagedEgressState {
         Ok(())
     }
 
+    fn authorize_explicit(
+        account_id: &str,
+        facts: &AccountFacts,
+        proxy: &OutboundProxy,
+    ) -> Result<(), ManagedEgressDenied> {
+        proxy.ensure_sendable()?;
+        let Some(ManagedEgressRequirement::Account {
+            account_id: owner,
+            proxy_id,
+            generation,
+        }) = proxy.managed_requirement()
+        else {
+            return Err(ManagedEgressDenied);
+        };
+        if owner != account_id
+            || !facts.enabled
+            || facts.required
+            || facts.applying
+            || *generation == 0
+            || proxy.route_generation() != *generation
+            || u64::try_from(facts.egress_generation).ok() != Some(*generation)
+        {
+            return Err(ManagedEgressDenied);
+        }
+        match facts.egress_mode.as_str() {
+            "direct"
+                if proxy.is_direct()
+                    && proxy_id.is_empty()
+                    && facts.account_proxy_id.is_none()
+                    && facts.proxy_id.is_none()
+                    && facts.account_proxy_url.as_deref() == Some("direct://") =>
+            {
+                Ok(())
+            }
+            "custom_proxy"
+                if !proxy.is_direct()
+                    && !proxy_id.is_empty()
+                    && facts.proxy_enabled == Some(true)
+                    && facts.proxy_generation == Some(0)
+                    && facts.account_proxy_id.as_deref() == Some(proxy_id)
+                    && facts.proxy_id.as_deref() == Some(proxy_id)
+                    && facts.account_proxy_url.as_deref() == Some(proxy.expose_url())
+                    && facts.proxy_url.as_deref() == Some(proxy.expose_url()) =>
+            {
+                Ok(())
+            }
+            _ => Err(ManagedEgressDenied),
+        }
+    }
+
+    async fn authorize_persisted(
+        &self,
+        account_id: &str,
+        facts: AccountFacts,
+        proxy: Option<&OutboundProxy>,
+    ) -> Result<Option<ManagedEgressTarget>, ManagedEgressDenied> {
+        if matches!(facts.egress_mode.as_str(), "direct" | "custom_proxy") {
+            Self::authorize_explicit(account_id, &facts, proxy.ok_or(ManagedEgressDenied)?)?;
+            return Ok(None);
+        }
+        if !facts.required && facts.egress_mode == "inherit" {
+            return Ok(None);
+        }
+        self.authorize_bound(account_id, facts, proxy.ok_or(ManagedEgressDenied)?)
+            .await
+            .map(Some)
+    }
+
+    async fn authorize_operation_selection(
+        &self,
+        operation_id: &str,
+        account_id: &str,
+        proxy: &OutboundProxy,
+    ) -> Result<Option<ManagedEgressTarget>, ManagedEgressDenied> {
+        proxy.ensure_sendable()?;
+        let mut tx = self.pool.begin().await.map_err(|_| ManagedEgressDenied)?;
+        let row: super::oauth_operations::OperationRow =
+            sqlx::query_as("select * from managed_oauth_operations where operation_id=$1")
+                .bind(uuid::Uuid::parse_str(operation_id).map_err(|_| ManagedEgressDenied)?)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|_| ManagedEgressDenied)?
+                .ok_or(ManagedEgressDenied)?;
+        if row.planned_account_id != account_id
+            || !matches!(row.phase.as_str(), "preparing" | "pending" | "completing")
+            || row.endpoint_url.as_deref() != Some(proxy.expose_url())
+            || u64::try_from(row.route_generation).ok() != Some(proxy.route_generation())
+        {
+            return Err(ManagedEgressDenied);
+        }
+        super::oauth_operations::validate_frozen(&mut tx, &row)
+            .await
+            .map_err(|_| ManagedEgressDenied)?;
+        match row.egress_mode.as_str() {
+            "direct" if proxy.is_direct() && row.route_generation > 0 => return Ok(None),
+            "custom_proxy" if !proxy.is_direct() && row.route_generation > 0 => return Ok(None),
+            "inherit" if row.node.is_none() => return Ok(None),
+            "subscription_node" | "inherit" => {}
+            _ => return Err(ManagedEgressDenied),
+        }
+        let node = row.node.ok_or(ManagedEgressDenied)?;
+        let owner = EngineOwner {
+            kind: EngineOwnerKind::Account,
+            id: row.planned_account_id,
+        }
+        .normalize()
+        .map_err(|_| ManagedEgressDenied)?;
+        let target = ManagedEgressTarget {
+            entry_id: owner.entry_id(),
+            source_id: node.source_id.clone(),
+            node_id: node.node_id.clone(),
+            version_id: node.version_id.clone(),
+        };
+        self.source_available(&target).await?;
+        Ok(Some(target))
+    }
+
     async fn authorize_bound(
         &self,
         account_id: &str,
@@ -107,6 +226,9 @@ impl PgManagedEgressState {
             return Err(ManagedEgressDenied);
         };
         if owner != account_id
+            || !matches!(facts.egress_mode.as_str(), "inherit" | "subscription_node")
+            || (facts.egress_mode == "subscription_node"
+                && u64::try_from(facts.egress_generation).ok() != Some(*generation))
             || !facts.required
             || !facts.enabled
             || facts.applying
@@ -162,16 +284,36 @@ impl ManagedEgressState for PgManagedEgressState {
                 if owner != account_id {
                     return Err(ManagedEgressDenied);
                 }
-                return self.authorize(proxy).await.map(Some);
+                return self.authorize_selection(proxy).await;
             }
             let facts = self.account_facts(account_id).await?;
-            if !facts.required {
-                return Ok(None);
+            self.authorize_persisted(account_id, facts, proxy).await
+        })
+    }
+
+    fn authorize_selection<'a>(
+        &'a self,
+        proxy: &'a OutboundProxy,
+    ) -> BoxFuture<'a, Result<Option<ManagedEgressTarget>, ManagedEgressDenied>> {
+        Box::pin(async move {
+            match proxy.managed_requirement() {
+                Some(ManagedEgressRequirement::Authorization {
+                    operation_id,
+                    account_id,
+                }) => {
+                    self.authorize_operation_selection(operation_id, account_id, proxy)
+                        .await
+                }
+                Some(ManagedEgressRequirement::Account { account_id, .. }) => {
+                    let facts = self.account_facts(account_id).await?;
+                    self.authorize_persisted(account_id, facts, Some(proxy))
+                        .await
+                }
+                Some(ManagedEgressRequirement::Reservation { .. }) => {
+                    self.authorize(proxy).await.map(Some)
+                }
+                _ => Err(ManagedEgressDenied),
             }
-            let target = self
-                .authorize_bound(account_id, facts, proxy.ok_or(ManagedEgressDenied)?)
-                .await?;
-            Ok(Some(target))
         })
     }
 
@@ -185,42 +327,10 @@ impl ManagedEgressState for PgManagedEgressState {
                 Some(ManagedEgressRequirement::Authorization {
                     operation_id,
                     account_id,
-                }) => {
-                    let mut tx = self.pool.begin().await.map_err(|_| ManagedEgressDenied)?;
-                    let row: super::oauth_operations::OperationRow = sqlx::query_as(
-                        "select * from managed_oauth_operations where operation_id=$1",
-                    )
-                    .bind(uuid::Uuid::parse_str(operation_id).map_err(|_| ManagedEgressDenied)?)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(|_| ManagedEgressDenied)?
-                    .ok_or(ManagedEgressDenied)?;
-                    if row.planned_account_id != *account_id
-                        || !matches!(row.phase.as_str(), "preparing" | "pending" | "completing")
-                        || row.endpoint_url.as_deref() != Some(proxy.expose_url())
-                        || u64::try_from(row.route_generation).ok()
-                            != Some(proxy.route_generation())
-                    {
-                        return Err(ManagedEgressDenied);
-                    }
-                    super::oauth_operations::validate_frozen(&mut tx, &row)
-                        .await
-                        .map_err(|_| ManagedEgressDenied)?;
-                    let owner = EngineOwner {
-                        kind: EngineOwnerKind::Account,
-                        id: row.planned_account_id,
-                    }
-                    .normalize()
-                    .map_err(|_| ManagedEgressDenied)?;
-                    let target = ManagedEgressTarget {
-                        entry_id: owner.entry_id(),
-                        source_id: row.node.source_id.clone(),
-                        node_id: row.node.node_id.clone(),
-                        version_id: row.node.version_id.clone(),
-                    };
-                    self.source_available(&target).await?;
-                    Ok(target)
-                }
+                }) => self
+                    .authorize_operation_selection(operation_id, account_id, proxy)
+                    .await?
+                    .ok_or(ManagedEgressDenied),
                 Some(ManagedEgressRequirement::Account { account_id, .. }) => {
                     let facts = self.account_facts(account_id).await?;
                     self.authorize_bound(account_id, facts, proxy).await

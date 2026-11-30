@@ -16,11 +16,13 @@ import (
 
 // CprOAuthStartInput仅接收管理员选择，身份和操作ID由服务端生成
 type CprOAuthStartInput struct {
-	Provider  string `json:"provider"`
-	Name      string `json:"name"`
-	AccountID string `json:"account_id,omitempty"`
-	SourceID  string `json:"source_id,omitempty"`
-	NodeID    string `json:"node_id,omitempty"`
+	Provider   string `json:"provider"`
+	Name       string `json:"name"`
+	AccountID  string `json:"account_id,omitempty"`
+	EgressMode string `json:"egress_mode,omitempty"`
+	SourceID   string `json:"source_id,omitempty"`
+	NodeID     string `json:"node_id,omitempty"`
+	ProxyID    string `json:"proxy_id,omitempty"`
 }
 
 // CprOAuthView是浏览器可见的脱敏操作与确认回执
@@ -30,6 +32,7 @@ type CprOAuthView struct {
 	Status           string `json:"status"`
 	Provider         string `json:"provider"`
 	AccountID        string `json:"account_id,omitempty"`
+	EgressMode       string `json:"egress_mode,omitempty"`
 	ExpiresAt        string `json:"expires_at"`
 	SourceID         string `json:"source_id,omitempty"`
 	NodeID           string `json:"node_id,omitempty"`
@@ -51,13 +54,17 @@ func cprOAuthRequest(ctx context.Context, method, path string, query url.Values,
 		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 	}
-	response, err := sendCPRAdmin(ctx, cprMutationClient, method, "/api/admin/oauth-operations"+path, query, input)
+	client := cprMutationClient
+	if path == "/login" {
+		client = cprAccountLoginClient
+	}
+	response, err := sendCPRAdmin(ctx, client, method, "/api/admin/oauth-operations"+path, query, input)
 	if err != nil {
 		return view, ErrAccountEgressUnavailable
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
-		return view, ErrAccountEgressUnavailable
+		return view, cprManagementFailure(response, method, "/api/admin/oauth-operations"+path)
 	}
 	var envelope struct {
 		Code int           `json:"code"`
@@ -79,8 +86,65 @@ func cprOAuthRequest(ctx context.Context, method, path string, query url.Values,
 	return view, nil
 }
 
+func cprOAuthEgressMode(sourceID, proxyID string) string {
+	if sourceID != "" {
+		return "subscription_node"
+	}
+	if proxyID != "" {
+		return "custom_proxy"
+	}
+	return "direct"
+}
+
+func cprOAuthSafeReason(reason string) string {
+	switch reason {
+	case "token_import_rejected", "login_rejected", "manual_verification_required", "credentials_rejected",
+		"refresh_token_rejected", "upstream_network_error", "upstream_rate_limited", "token_response_invalid", "login_unavailable",
+		"start_failed", "completion_unknown", "receipt_mismatch", "receipt_unknown", "receipt_unavailable", "start_unknown":
+		return reason
+	default:
+		return ""
+	}
+}
+
+// Egress mode follows confirmed binding facts, preserving the operation schema.
 func cprOAuthView(operation *model.CprOAuthOperation) CprOAuthView {
-	return CprOAuthView{Name: operation.Name, OperationID: operation.OperationID, Status: operation.Status, Provider: operation.Provider, AccountID: operation.AccountID, ExpiresAt: time.Unix(operation.ExpiresAt, 0).UTC().Format(time.RFC3339), SourceID: operation.SourceID, NodeID: operation.NodeID, VersionID: operation.VersionID, ProxyID: operation.ProxyID, RouteGeneration: operation.RouteGeneration, Reason: operation.Reason}
+	view := CprOAuthView{Name: operation.Name, OperationID: operation.OperationID, Status: operation.Status, Provider: operation.Provider, AccountID: operation.AccountID, ExpiresAt: time.Unix(operation.ExpiresAt, 0).UTC().Format(time.RFC3339), SourceID: operation.SourceID, NodeID: operation.NodeID, VersionID: operation.VersionID, ProxyID: operation.ProxyID, RouteGeneration: operation.RouteGeneration, Reason: cprOAuthSafeReason(operation.Reason)}
+	if operation.RouteGeneration > 0 {
+		view.EgressMode = cprOAuthEgressMode(operation.SourceID, operation.ProxyID)
+	} else if operation.TargetAccountID != "" && operation.AccountID == operation.TargetAccountID && operation.SourceID == "" && operation.NodeID == "" && operation.VersionID == "" {
+		switch operation.Status {
+		case "pending", "completed", "failed", "cancelled", "expired":
+			view.EgressMode = "inherit"
+		}
+	}
+	return view
+}
+
+func cprOAuthBindingValid(receipt CprOAuthView) bool {
+	if receipt.AccountID == "" || receipt.RouteGeneration < 0 {
+		return false
+	}
+	if receipt.EgressMode == "inherit" {
+		return receipt.RouteGeneration == 0 && receipt.SourceID == "" && receipt.NodeID == "" && receipt.VersionID == ""
+	}
+	if receipt.RouteGeneration == 0 {
+		return false
+	}
+	mode := receipt.EgressMode
+	if mode == "" {
+		mode = cprOAuthEgressMode(receipt.SourceID, receipt.ProxyID)
+	}
+	switch mode {
+	case "direct":
+		return receipt.SourceID == "" && receipt.NodeID == "" && receipt.VersionID == "" && receipt.ProxyID == ""
+	case "custom_proxy":
+		return receipt.SourceID == "" && receipt.NodeID == "" && receipt.VersionID == "" && receipt.ProxyID != ""
+	case "subscription_node":
+		return receipt.SourceID != "" && receipt.NodeID != "" && receipt.VersionID != "" && receipt.ProxyID != ""
+	default:
+		return false
+	}
 }
 
 func cprOAuthFailure(operation *model.CprOAuthOperation, reason string) CprOAuthView {
@@ -100,25 +164,25 @@ func cprOAuthApplyReceipt(operation *model.CprOAuthOperation, receipt CprOAuthVi
 	if receipt.Status == "unknown" || err != nil || (!terminal && (expiry.Unix() <= now || operation.ExpiresAt <= now)) {
 		return cprOAuthFailure(operation, "receipt_unknown"), false
 	}
+	if !cprOAuthBindingValid(receipt) {
+		return cprOAuthFailure(operation, "receipt_mismatch"), false
+	}
+	if receipt.EgressMode == "inherit" && (operation.TargetAccountID == "" || operation.RouteGeneration != 0 || operation.SourceID != "" || operation.NodeID != "" || operation.VersionID != "") {
+		return cprOAuthFailure(operation, "receipt_mismatch"), false
+	}
 	if operation.TargetAccountID != "" && receipt.AccountID != operation.TargetAccountID {
 		return cprOAuthFailure(operation, "receipt_mismatch"), false
 	}
-	if operation.AttemptKind == "token_import" && operation.VersionID == "" {
-		if receipt.SourceID != operation.SourceID || receipt.NodeID != operation.NodeID || receipt.AccountID == "" || receipt.VersionID == "" || receipt.ProxyID == "" || receipt.RouteGeneration <= 0 || !terminal {
-			return cprOAuthFailure(operation, "receipt_unknown"), false
-		}
-		operation.AccountID = receipt.AccountID
-		operation.VersionID = receipt.VersionID
-		operation.ProxyID = receipt.ProxyID
-		operation.RouteGeneration = receipt.RouteGeneration
-		operation.ExpiresAt = expiry.Unix()
-		operation.Status = receipt.Status
-		operation.Reason = receipt.Reason
-		return cprOAuthView(operation), false
+	if operation.RouteGeneration == 0 && operation.TargetAccountID == "" && receipt.EgressMode != "" && receipt.EgressMode != cprOAuthEgressMode(operation.SourceID, operation.ProxyID) {
+		return cprOAuthFailure(operation, "receipt_mismatch"), false
 	}
-	firstBinding := operation.VersionID == "" && operation.AttemptAt == 0
-	if firstBinding && operation.CancelAttemptAt > 0 && receipt.Status == "cancelled" {
-		if operation.SourceID != "" && receipt.SourceID != operation.SourceID || operation.NodeID != "" && receipt.NodeID != operation.NodeID {
+	knownLegacyBinding := cprOAuthView(operation).EgressMode == "inherit"
+	if knownLegacyBinding && (receipt.EgressMode != "inherit" || receipt.ProxyID != operation.ProxyID || expiry.Unix() != operation.ExpiresAt) {
+		return cprOAuthFailure(operation, "receipt_mismatch"), false
+	}
+	// The first terminal binding stays valid after a cancellation claim changes the stored attempt kind.
+	if operation.RouteGeneration == 0 && terminal && !knownLegacyBinding {
+		if operation.SourceID != "" && receipt.SourceID != operation.SourceID || operation.NodeID != "" && receipt.NodeID != operation.NodeID || operation.ProxyID != "" && receipt.ProxyID != operation.ProxyID {
 			return cprOAuthFailure(operation, "receipt_mismatch"), false
 		}
 		operation.AccountID = receipt.AccountID
@@ -128,15 +192,16 @@ func cprOAuthApplyReceipt(operation *model.CprOAuthOperation, receipt CprOAuthVi
 		operation.ProxyID = receipt.ProxyID
 		operation.RouteGeneration = receipt.RouteGeneration
 		operation.ExpiresAt = expiry.Unix()
-		operation.Status = "cancelled"
-		operation.Reason = ""
+		operation.Status = receipt.Status
+		operation.Reason = cprOAuthSafeReason(receipt.Reason)
 		return cprOAuthView(operation), false
 	}
+	firstBinding := operation.RouteGeneration == 0 && operation.AttemptAt == 0 && operation.Status == "unknown"
 	if starting || firstBinding {
-		if receipt.Status != "pending" || receipt.AccountID == "" || receipt.SourceID == "" || receipt.NodeID == "" || receipt.VersionID == "" || receipt.ProxyID == "" || receipt.RouteGeneration <= 0 {
+		if receipt.Status != "pending" || !cprOAuthBindingValid(receipt) {
 			return cprOAuthFailure(operation, "receipt_unknown"), false
 		}
-		if operation.SourceID != "" && receipt.SourceID != operation.SourceID || operation.NodeID != "" && receipt.NodeID != operation.NodeID {
+		if operation.SourceID != "" && receipt.SourceID != operation.SourceID || operation.NodeID != "" && receipt.NodeID != operation.NodeID || operation.ProxyID != "" && receipt.ProxyID != operation.ProxyID {
 			return cprOAuthFailure(operation, "receipt_mismatch"), false
 		}
 		operation.AccountID = receipt.AccountID
@@ -165,7 +230,7 @@ func cprOAuthApplyReceipt(operation *model.CprOAuthOperation, receipt CprOAuthVi
 	switch receipt.Status {
 	case "completed", "failed", "cancelled", "expired":
 		operation.Status = receipt.Status
-		operation.Reason = receipt.Reason
+		operation.Reason = cprOAuthSafeReason(receipt.Reason)
 	case "pending":
 		if operation.AttemptAt != 0 || operation.CancelAttemptAt != 0 || operation.Status != "pending" {
 			return cprOAuthFailure(operation, "completion_unknown"), true
@@ -184,7 +249,7 @@ func cprOAuthApplyReceipt(operation *model.CprOAuthOperation, receipt CprOAuthVi
 
 func StartCprOAuthOperation(ctx context.Context, identity AuthIdentity, input CprOAuthStartInput) (CprOAuthView, error) {
 	now := time.Now().Unix()
-	operation := &model.CprOAuthOperation{OperationID: uuid.NewString(), UserID: identity.UserID, SessionID: identity.SessionID, UserAuthVersion: identity.UserAuthVersion, SessionVersion: identity.SessionVersion, Provider: input.Provider, Name: input.Name, TargetAccountID: input.AccountID, AccountID: input.AccountID, SourceID: input.SourceID, NodeID: input.NodeID, ExpiresAt: now + 15*60, Status: "unknown", CreatedAt: now, UpdatedAt: now, Revision: 1}
+	operation := &model.CprOAuthOperation{OperationID: uuid.NewString(), UserID: identity.UserID, SessionID: identity.SessionID, UserAuthVersion: identity.UserAuthVersion, SessionVersion: identity.SessionVersion, Provider: input.Provider, Name: input.Name, TargetAccountID: input.AccountID, AccountID: input.AccountID, SourceID: input.SourceID, NodeID: input.NodeID, ProxyID: input.ProxyID, ExpiresAt: now + 15*60, Status: "unknown", CreatedAt: now, UpdatedAt: now, Revision: 1}
 	if err := model.CreateCprOAuthOperation(identity, operation, cprOAuthPermission); err != nil {
 		return CprOAuthView{}, err
 	}
@@ -197,8 +262,7 @@ func StartCprOAuthOperation(ctx context.Context, identity AuthIdentity, input Cp
 	}{OperationID: operation.OperationID, CprOAuthStartInput: input}
 	receipt, err := cprOAuthRequest(remoteCtx, http.MethodPost, "/start", nil, payload)
 	if err != nil {
-		view, _, readErr := readCprOAuthReceipt(remoteCtx, operation)
-		return view, readErr
+		return recoverCprOAuthSend(remoteCtx, operation, err)
 	}
 	view, _ := cprOAuthApplyReceipt(operation, receipt, true)
 	saved, err := model.SaveCprOAuthReceipt(operation)
@@ -207,6 +271,19 @@ func StartCprOAuthOperation(ctx context.Context, identity AuthIdentity, input Cp
 	}
 	if !saved {
 		return CprOAuthView{}, model.ErrCprOAuthConflict
+	}
+	return view, nil
+}
+
+// A concrete GET receipt remains authoritative after a single POST; classified input rejections stay actionable.
+func recoverCprOAuthSend(ctx context.Context, operation *model.CprOAuthOperation, sendErr error) (CprOAuthView, error) {
+	view, _, readErr := readCprOAuthReceipt(ctx, operation)
+	if readErr != nil {
+		return view, readErr
+	}
+	var exposed *CPRManagementError
+	if view.Status == "unknown" && errors.As(sendErr, &exposed) && exposed.Status >= 400 && exposed.Status < 500 {
+		return view, exposed
 	}
 	return view, nil
 }
@@ -293,7 +370,9 @@ func FinishCprOAuthOperation(ctx context.Context, identity AuthIdentity, id, kin
 	operation.Status = claimed.Status
 	operation.AttemptAt = claimed.AttemptAt
 	operation.CancelAttemptAt = claimed.CancelAttemptAt
-	operation.AttemptKind = claimed.AttemptKind
+	if kind != "cancel" || (operation.AttemptKind != "login" && operation.AttemptKind != "token_import") {
+		operation.AttemptKind = claimed.AttemptKind
+	}
 	operation.Revision = claimed.Revision
 	operation.UpdatedAt = claimed.UpdatedAt
 	claimed = operation
@@ -306,8 +385,7 @@ func FinishCprOAuthOperation(ctx context.Context, identity AuthIdentity, id, kin
 	receipt, sendErr := cprOAuthRequest(remoteCtx, http.MethodPost, "/"+kind, nil, payload)
 	if sendErr != nil {
 		// 发送结果未知时仅GET确认，同一授权码永远保持一次POST
-		view, _, err := readCprOAuthReceipt(remoteCtx, claimed)
-		return view, err
+		return recoverCprOAuthSend(remoteCtx, claimed, sendErr)
 	}
 	view, _ = cprOAuthApplyReceipt(claimed, receipt, false)
 	saved, err := model.SaveCprOAuthReceipt(claimed)

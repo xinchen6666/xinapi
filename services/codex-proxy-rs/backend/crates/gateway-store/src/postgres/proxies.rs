@@ -357,6 +357,9 @@ pub(crate) async fn ensure_proxy_for_url(
     proxy: &OutboundProxy,
     name: Option<&str>,
 ) -> StoreResult<(String, bool)> {
+    if proxy.is_direct() {
+        return Err(invalid());
+    }
     lock_url(transaction, proxy).await?;
     if let Some(id) = sqlx::query_scalar::<_, String>("select id from outbound_proxies where proxy_url = $1 order by created_at, id limit 1 for share")
         .bind(proxy.expose_url()).fetch_optional(&mut **transaction).await.map_err(unavailable)? {
@@ -379,7 +382,7 @@ pub(crate) async fn resolve_proxy_selection(
     selection: &AccountProxySelection,
 ) -> StoreResult<(Option<String>, Option<OutboundProxy>)> {
     match selection {
-        AccountProxySelection::Direct => Ok((None, None)),
+        AccountProxySelection::Direct => Ok((None, Some(OutboundProxy::direct()))),
         AccountProxySelection::Saved(id) => {
             let (value, enabled, limit, generation): (String, bool, i64, i64) = sqlx::query_as(
                 "select proxy_url, enabled, max_websocket_connections, route_generation from outbound_proxies where id = $1 for share",
@@ -461,7 +464,8 @@ impl ProxyStore for PgProxyRepository {
         // 在同一条更新中校验绑定，避免旧弹窗清除账号后来选择的其他代理
         let updated = sqlx::query(
             "update provider_accounts
-             set outbound_proxy_id = null, outbound_proxy_url = null,
+             set outbound_proxy_id = null, outbound_proxy_url = 'direct://',
+                 egress_mode='direct',egress_generation=greatest(egress_generation,coalesce((select generation from managed_routes where account_id=provider_accounts.id),0))+1,managed_egress_required=false,
                  (provider_quota_json, quota_observed_at) = (select provider_quota_json, quota_observed_at where quota_paused),
                  updated_at = greatest(now(), updated_at)
              where id = $1 and outbound_proxy_id = $2",
@@ -796,6 +800,9 @@ impl ProxyStore for PgProxyRepository {
             .await
             .map_err(store_error)?;
         if let Some(proxy) = &command.proxy {
+            if proxy.is_direct() {
+                return Err(store_error(invalid()));
+            }
             lock_url(&mut transaction, proxy)
                 .await
                 .map_err(store_error)?;
@@ -852,6 +859,7 @@ impl ProxyStore for PgProxyRepository {
                 .map_err(store_error)?;
         }
         sqlx::query("update provider_accounts a set outbound_proxy_url = p.proxy_url,
+            egress_generation=case when a.egress_mode='custom_proxy' and a.outbound_proxy_url is distinct from p.proxy_url then greatest(a.egress_generation,coalesce((select generation from managed_routes where account_id=a.id),0))+1 else a.egress_generation end,
             (provider_quota_json, quota_observed_at) = (select a.provider_quota_json, a.quota_observed_at where a.quota_paused),
             updated_at = case when a.outbound_proxy_url is distinct from p.proxy_url or a.provider_quota_json is not null
                 then greatest(now(), a.updated_at) else a.updated_at end
@@ -922,7 +930,8 @@ impl ProxyStore for PgProxyRepository {
             return Err(store_error(error));
         }
         let account_ids: Vec<String> = sqlx::query_scalar(
-            "update provider_accounts set outbound_proxy_id = null, outbound_proxy_url = null,
+            "update provider_accounts set outbound_proxy_url = null, outbound_proxy_id = null,
+             egress_generation=case when egress_mode='custom_proxy' then greatest(egress_generation,coalesce((select generation from managed_routes where account_id=provider_accounts.id),0))+1 else egress_generation end,
              (provider_quota_json, quota_observed_at) = (select provider_quota_json, quota_observed_at where quota_paused),
              updated_at = greatest(now(), updated_at) where outbound_proxy_id = $1 returning id",
         )

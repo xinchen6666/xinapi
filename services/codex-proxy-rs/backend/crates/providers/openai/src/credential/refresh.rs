@@ -24,7 +24,9 @@ use thiserror::Error;
 
 use super::recovery_log::{CodexOAuthRecoveryOperation, record_oauth_recovery};
 use super::repository::{CodexCredentialRepository, CredentialRepositoryError};
-use super::token_client::{RefreshFailure, RefreshUpstreamFailure, TokenPair, TokenRefresher};
+use super::token_client::{
+    AccountTokenRefresh, RefreshFailure, RefreshUpstreamFailure, TokenPair, TokenRefresher,
+};
 use super::types::{CodexOAuthSecret, parse_access_token_expiration};
 
 const PROVIDER_NAME: &str = "openai";
@@ -141,6 +143,7 @@ impl<'a> RefreshFailureContext<'a> {
 pub struct DueCodexCredential {
     pub account: ProviderAccount,
     pub secret: CodexOAuthSecret,
+    pub oauth_client_id: Option<String>,
 }
 
 impl std::fmt::Debug for DueCodexCredential {
@@ -319,7 +322,11 @@ impl CodexCredentialRefreshService {
         let observed_at = SystemTime::now();
         let refresh_result = self
             .refresher
-            .refresh_with_proxy(refresh_token.expose_secret(), due.account.outbound_proxy())
+            .refresh_account(
+                &due.account,
+                refresh_token.expose_secret(),
+                due.oauth_client_id.as_deref(),
+            )
             .await;
         if let Err(failure) = &refresh_result {
             super::diagnostics::record_refresh_failure(
@@ -488,6 +495,7 @@ impl CodexCredentialRefreshService {
                     due.push(DueCodexCredential {
                         account: loaded.account,
                         secret: secret.clone(),
+                        oauth_client_id: runtime.oauth_client_id.clone(),
                     });
                 }
                 Ok(_) | Err(_) => {
@@ -501,8 +509,14 @@ impl CodexCredentialRefreshService {
     async fn persist_success(
         &self,
         due: DueCodexCredential,
-        tokens: TokenPair,
+        result: AccountTokenRefresh,
     ) -> Result<CodexCredentialRefreshOutcome, CodexCredentialRefreshError> {
+        let AccountTokenRefresh {
+            tokens,
+            oauth_client_id,
+            oauth_scope,
+            reauthenticated,
+        } = result;
         let TokenPair {
             access_token,
             refresh_token: rotated_refresh_token,
@@ -517,17 +531,25 @@ impl CodexCredentialRefreshService {
             refresh_token: current_refresh_token,
             id_token: current_id_token,
         } = due.secret;
-        let refresh_token = rotated_refresh_token
-            .map(SecretString::from)
-            .or(current_refresh_token);
+        let refresh_token = rotated_refresh_token.map(SecretString::from).or_else(|| {
+            if reauthenticated {
+                None
+            } else {
+                current_refresh_token
+            }
+        });
         let secret = CodexOAuthSecret {
             access_token: access_token
                 .map(SecretString::from)
                 .unwrap_or(current_access_token),
             refresh_token,
-            id_token: rotated_id_token
-                .map(SecretString::from)
-                .or(current_id_token),
+            id_token: rotated_id_token.map(SecretString::from).or_else(|| {
+                if reauthenticated {
+                    None
+                } else {
+                    current_id_token
+                }
+            }),
         };
         record_oauth_recovery(
             CodexOAuthRecoveryOperation::ScheduledRefresh,
@@ -543,11 +565,13 @@ impl CodexCredentialRefreshService {
         let next_refresh_at = None;
         let result = self
             .repository
-            .rotate_refreshed_oauth_secret(
+            .rotate_refreshed_oauth_context(
                 &due.account,
                 secret,
                 access_token_expires_at,
                 next_refresh_at,
+                oauth_client_id,
+                oauth_scope,
             )
             .await;
         match result {
