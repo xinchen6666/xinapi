@@ -16,6 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type {
+  AccountEgressMode,
+  EgressMode,
+} from '@/features/account-authorization/types'
+
 export type AccountOAuthProvider = 'openai' | 'xai'
 
 export type AccountOAuthStatus =
@@ -34,6 +39,7 @@ export type AccountOAuthReceipt = {
   provider: AccountOAuthProvider
   account_id?: string | null
   expires_at: string
+  egress_mode?: AccountEgressMode
   source_id?: string | null
   node_id?: string | null
   version_id?: string | null
@@ -51,6 +57,8 @@ export type AccountOAuthStart = {
   provider: AccountOAuthProvider
   name: string
   account_id?: string
+  egress_mode?: EgressMode
+  proxy_id?: string
   source_id?: string
   node_id?: string
 }

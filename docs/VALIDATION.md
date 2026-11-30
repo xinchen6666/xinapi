@@ -374,6 +374,20 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 自造凭据经真实五服务完成官方单次回调交换、Token 导入、JSON／SSE／WSS 与停发；SQLite／MySQL／PostgreSQL 运行既有回执 CRUD／CAS 和会话检查通过。页面、Go、Rust 构建及限定静态检查通过，正式测试文件保持。
 - Chromium 实测重开／刷新链接、Token 清空和结果提示；[官方登录截图](evidence/account-official-login.png)与[Token 入口截图](evidence/account-token-import.png)均为隔离自造数据。正式站点双入口与原取消记录已复验，实际用户凭据由本人提交。
 
+### E042 X11：统一授权中心模块验证（partial）
+
+- [工作日志](worklog/X11-auth-center.md)及[模块结果](evidence/X11-auth-center-modules.json)记录独立分支的实际模块检查：Go 1.26.10 的六种导出格式 47 项通过，Python 3.12.3／curl_cffi 0.17.0 的受控 HTTPS／CONNECT 登录 48 项通过，进程 stdin/stdout 5 项通过；登录器同版本构建上下文与检查选择 13 项通过，构建配置的 JSON/YAML/Shell 语法及脚本静态检查通过
+- 登录数据、认证站点、证书与代理均为自造隔离环境，实际执行 TLS、代理传输、TOTP/MFA、回调归属与错误分类；导出使用生产格式器源码和临时 JSON／错误边界适配。正式测试文件保持原状
+- 主控读回 Go 1.26.10 原始安全输出与容器结束记录：选定 middleware／service 回归、完整 authz 回归、相关控制器／路由／服务／DTO 包构建通过，末次非缓存 authz 及当次最终源码构建退出码为 0。官方 OIDC 发现元数据的 issuer／JWKS／RS256／S256 与验证器参数相符；后续代码增量继续按影响验证
+- 主控接续后 Rust1.99.1 全工作区 `cargo check --workspace --locked --offline -j 2` 与 `cargo fmt --all -- --check` 通过。前端 1,557 文件类型检查、限定 lint／格式、7 文件52项已有回归和生产构建通过；浏览器使用自造接口数据验证中，真实 BFF 接续
+- 隔离 PostgreSQL18 实际完成全新50条SQL迁移和49条旧迁移后的0050升级，账号资料／继承出口保留、受管模式回填和登录秘密账号删除级联通过，临时数据库已停止；SQLx 启动与 AES 实际加解密另验
+- 登录器追加每次发送前父进程准入，实际受控 HTTPS／CONNECT 检查扩展至64项，3项实际进程管道验证严格许可／拒绝合同；Host端已通过全工作区编译，CPR运行联调待验
+- Rust 实际可执行程序构建及 `--help` 通过；已有 Admin 凭据31项与 Provider 凭据304项合计335项通过，首轮2项兼容回归已在产品源码修复。Chromium 使用生产前端、自造接口完成11项交互，意外接口路径及页面异常为零；[桌面](evidence/X11-auth-center-mock.png)与[窄屏](evidence/X11-auth-center-mobile-mock.png)截图仅含自造数据，浏览器／临时服务已停止
+- 真实CPR与PostgreSQL／Redis已执行SQLx全50条迁移及服务初始化；自造TLS上游下，实际Python经所选代理完成TOTP、JWKS签名／nonce验证、额度检查与AES密文提交。明确RT失效触发AES秘密读回及自动续登成功。错密钥、跨账号密文拒绝和恢复后重启均通过，保存后直连／自定义代理切换递增代次通过
+- 实际Mihomo1.19.33批准节点完成自动登录和固定路由提交；来源审批撤销原节点后刷新503、认证／额度发送增量零，恢复后保存账号直连切回订阅成功。登录期间停用账号时后续密码／Token发送增量零；换身份Token重授权同事务清理旧登录秘密
+- 真实New API／SQLite→CPR／PostgreSQL：六格式下载22项、会话／来源／撤销／审计15项、自动登录／AT／RT／JSON及换出口／原目标重授权10项共47项通过。真实Chromium浏览器登录、独立路由、回执、实际下载与窄屏5项通过，页面异常零；全部上游和身份为自造数据
+- 本地功能与必要运行验证已完成，当前收拢截图与源码任务分支交付；真实第三方账号登录和生产部署均为 `not_run`。证据的适用范围仅限已验证源码，后续接线另记实际运行结果
+
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。

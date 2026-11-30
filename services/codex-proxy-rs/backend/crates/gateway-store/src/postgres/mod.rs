@@ -1,5 +1,6 @@
 //! PostgreSQL 业务表、连接与控制面事务的适配入口
 
+mod account_authorization;
 mod account_groups;
 mod admin_security_audit;
 mod admission_recovery;
@@ -29,6 +30,7 @@ mod subscription_sources;
 mod usage_data;
 mod usage_facts;
 
+pub use account_authorization::PgLoginCredentialStore;
 pub use account_groups::*;
 pub use admin_security_audit::*;
 pub use admission_recovery::*;

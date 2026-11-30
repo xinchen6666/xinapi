@@ -7,7 +7,9 @@ mod catalog;
 mod codec;
 mod cookie;
 mod eligibility;
+pub(crate) mod login;
 mod oauth;
+pub(crate) mod oidc;
 mod profile_statistics;
 mod quota;
 mod recovery_log;
@@ -76,12 +78,12 @@ pub use selector::{
     SelectCodexCredential,
 };
 pub(crate) use selector::{CodexCyberPolicyScope, SelectCodexProviderEndpointCredential};
-pub(crate) use types::oauth_identity_key;
 pub use types::{
     CODEX_AUTHENTICATION_KIND_OAUTH, CodexAccountProfile, CodexCookie, CodexCookieCaptureOutcome,
     CodexCredentialData, CodexCredentialPrincipal, CodexOAuthCredentialData, CodexOAuthSecret,
     ResponsesTransport, RuntimeCodexCookie, UpsertCodexCookie,
 };
+pub(crate) use types::{CodexOAuthMetadata, oauth_identity_key};
 
 mod diagnostics;
 

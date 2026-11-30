@@ -1,8 +1,7 @@
-//! 成功取得 OAuth token 后写入独立恢复日志的记录
+//! OAuth 成功操作的安全结果记录
 //!
-//! 此日志会刻意保存原始 AT/RT，避免后续数据库写入或校验失败时，已成功
-//! 交换的账号无法恢复
-//! Host 在 oauth_recovery 配置开启时独立落盘，沿用文件日志的滚动和清理策略
+//! 凭据仅随准备对象交给 Store；日志仅保留操作、账号引用和令牌存在标记
+//! Host 沿用独立日志的滚动、清理和队列策略
 
 const OAUTH_RECOVERY_LOG_TARGET: &str = "oauth_recovery";
 const OAUTH_RECOVERY_PROVIDER: &str = "openai";
@@ -34,29 +33,24 @@ impl CodexOAuthRecoveryOperation {
     }
 }
 
-/// 将已取得的 AT/RT 写入独立恢复结构化日志
+/// 发出安全的 OAuth 成功事件，敏感材料交给 Store 原子提交
 ///
-/// 调用方必须在任何可能拒绝响应的本地校验、画像补全或数据库写入之前调用
-/// 此处只发出结构化事件，不返回业务错误
-/// Host 的 oauth_recovery 配置控制落盘，
-/// 并负责文件分割、清理和写入队列背压
+/// 此处仅记录结果与令牌存在标记；Host 负责独立日志的生命周期
 pub(crate) fn record_oauth_recovery(
     operation: CodexOAuthRecoveryOperation,
     account_id: Option<&str>,
     access_token: &str,
     refresh_token: Option<&str>,
 ) {
-    let has_refresh_token = refresh_token.is_some();
-    let refresh_token = refresh_token.unwrap_or_default();
     tracing::info!(
         target: OAUTH_RECOVERY_LOG_TARGET,
         event = "oauth_recovery",
         provider = OAUTH_RECOVERY_PROVIDER,
         operation = operation.as_str(),
         account_id = account_id.unwrap_or_default(),
-        access_token,
-        refresh_token,
-        has_refresh_token,
-        "OAuth recovery token record"
+        result = "token_received",
+        has_access_token = !access_token.is_empty(),
+        has_refresh_token = refresh_token.is_some(),
+        "OAuth operation result"
     );
 }

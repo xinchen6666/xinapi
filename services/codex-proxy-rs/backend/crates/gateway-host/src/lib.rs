@@ -1,5 +1,8 @@
 //! 网关进程与操作系统能力：配置发现、日志、任务、自更新与 serve/drain
 
+mod account_login;
+pub use account_login::PythonAccountLoginExecutor;
+
 pub mod client_distribution;
 mod command_line;
 pub mod config;

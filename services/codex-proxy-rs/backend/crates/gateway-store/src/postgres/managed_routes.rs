@@ -88,6 +88,7 @@ struct RouteRow {
 
 #[derive(sqlx::FromRow)]
 struct BindingRow {
+    egress_generation: i64,
     outbound_proxy_id: Option<String>,
     outbound_proxy_url: Option<String>,
     proxy_revision: Option<i64>,
@@ -174,7 +175,7 @@ async fn binding(
     account: &str,
 ) -> AdminStoreResult<BindingRow> {
     let row = sqlx::query_as::<_, BindingRow>(
-        "select a.outbound_proxy_id, a.outbound_proxy_url, p.revision as proxy_revision, p.proxy_url
+        "select a.egress_generation, a.outbound_proxy_id, a.outbound_proxy_url, p.revision as proxy_revision, p.proxy_url
          from provider_accounts a left join outbound_proxies p on p.id=a.outbound_proxy_id
          where a.id=$1 for update of a")
         .bind(account).fetch_optional(&mut **tx).await.map_err(unavailable)?.ok_or_else(missing)?;
@@ -208,7 +209,8 @@ async fn verify_expected(
         return Err(conflict());
     }
     let current = binding(tx, &op.account_id).await?;
-    if current.outbound_proxy_id != op.expected_proxy_id
+    if (current.egress_generation > 0 && current.egress_generation != op.expected_generation)
+        || current.outbound_proxy_id != op.expected_proxy_id
         || current.proxy_revision != op.expected_proxy_revision
         || current.outbound_proxy_url != op.expected_proxy_url
     {
@@ -282,12 +284,16 @@ impl ManagedRouteStore for PgManagedRouteStore {
             let route = match route {
                 Some(route) => route,
                 None => {
-                    if generation != 0 { return Err(conflict()); }
-                    sqlx::query_as::<_, RouteRow>("insert into managed_routes(route_id,account_id) values($1,$2) returning *")
-                        .bind(Uuid::new_v4()).bind(&command.account_id).fetch_one(&mut *tx).await.map_err(unavailable)?
+                    if generation != current.egress_generation { return Err(conflict()); }
+                    sqlx::query_as::<_, RouteRow>("insert into managed_routes(route_id,account_id,generation) values($1,$2,$3) returning *")
+                        .bind(Uuid::new_v4()).bind(&command.account_id).bind(generation).fetch_one(&mut *tx).await.map_err(unavailable)?
                 }
             };
-            if route.generation != generation || route.applying_operation_id.is_some() { return Err(conflict()); }
+            if route.generation.max(current.egress_generation) != generation || route.applying_operation_id.is_some() { return Err(conflict()); }
+            let route = if route.generation != generation {
+                sqlx::query_as::<_, RouteRow>("update managed_routes set generation=$2,updated_at=now() where route_id=$1 returning *")
+                    .bind(route.route_id).bind(generation).fetch_one(&mut *tx).await.map_err(unavailable)?
+            } else { route };
             let op = sqlx::query_as::<_, OperationRow>(
                 "insert into managed_route_operations(operation_id,route_id,account_id,expected_generation,expected_proxy_id,expected_proxy_revision,expected_proxy_url,expected_source_revision,candidate,phase,context)
                  values($1,$2,$3,$4,$5,$6,$7,$8,$9,'preparing',$10) returning *")
@@ -373,7 +379,9 @@ impl ManagedRouteStore for PgManagedRouteStore {
             let route = route_locked(&mut tx,op.route_id).await?;
             if route.applying_operation_id != Some(id) { return Err(conflict()); }
             verify_expected(&mut tx,&op,&route).await?;
-            let next = route.generation.checked_add(1).ok_or_else(||invalid("generation exhausted"))?;
+            let account_generation: i64 = sqlx::query_scalar("select egress_generation from provider_accounts where id=$1 for update")
+                .bind(&op.account_id).fetch_one(&mut *tx).await.map_err(unavailable)?;
+            let next = route.generation.max(account_generation).checked_add(1).ok_or_else(||invalid("generation exhausted"))?;
             let proxy_id = route.proxy_id.clone().unwrap_or_else(||format!("proxy_managed_{}",route.route_id.simple()));
             let collision: bool = sqlx::query_scalar("select exists(select 1 from outbound_proxies where proxy_url=$1 and id<>$2)")
                 .bind(endpoint.expose_url()).bind(&proxy_id).fetch_one(&mut *tx).await.map_err(unavailable)?;
@@ -400,8 +408,8 @@ impl ManagedRouteStore for PgManagedRouteStore {
                     .execute(&mut *tx).await.map_err(unavailable)?;
             }
             // 账号关联与解析URL共同发布，换代同时撤销旧出口额度缓存
-            let changed=sqlx::query("update provider_accounts set managed_egress_required=true,outbound_proxy_id=$2,outbound_proxy_url=$3,(provider_quota_json,quota_observed_at)=(select provider_quota_json,quota_observed_at where quota_paused),updated_at=greatest(now(),updated_at) where id=$1 and outbound_proxy_id is not distinct from $4 and outbound_proxy_url is not distinct from $5")
-                .bind(&op.account_id).bind(&proxy_id).bind(endpoint.expose_url()).bind(&op.expected_proxy_id).bind(&op.expected_proxy_url)
+            let changed=sqlx::query("update provider_accounts set egress_mode='subscription_node',egress_generation=$6,managed_egress_required=true,outbound_proxy_id=$2,outbound_proxy_url=$3,(provider_quota_json,quota_observed_at)=(select provider_quota_json,quota_observed_at where quota_paused),updated_at=greatest(now(),updated_at) where id=$1 and outbound_proxy_id is not distinct from $4 and outbound_proxy_url is not distinct from $5")
+                .bind(&op.account_id).bind(&proxy_id).bind(endpoint.expose_url()).bind(&op.expected_proxy_id).bind(&op.expected_proxy_url).bind(next)
                 .execute(&mut *tx).await.map_err(unavailable)?;
             if changed.rows_affected()!=1{return Err(conflict());}
             sqlx::query("update managed_routes set proxy_id=$2,generation=$3,current_node=$4,observation=$5,applying_operation_id=null,updated_at=now() where route_id=$1")
@@ -478,10 +486,9 @@ impl ManagedRouteStore for PgManagedRouteStore {
         let row = sqlx::query_as::<_, ViewRow>(
             "select r.route_id, r.account_id, r.proxy_id, p.enabled as proxy_enabled,
                     a.outbound_proxy_id as account_proxy_id,
-                    r.generation, r.current_node, r.observation, r.applying_operation_id,
+                    greatest(r.generation,a.egress_generation) as generation, r.current_node, r.observation, r.applying_operation_id,
                     (select o.operation_id from managed_route_operations o
                      where o.route_id = r.route_id and o.phase = 'applied'
-                       and o.expected_generation = r.generation - 1
                      order by o.updated_at desc, o.operation_id limit 1) as applied_operation_id,
                     p.proxy_url, r.updated_at
              from managed_routes r join provider_accounts a on a.id = r.account_id
@@ -553,8 +560,17 @@ pub(crate) async fn guard_account_binding(
                 .fetch_optional(&mut **tx)
                 .await
                 .map_err(|e| postgres_unavailable("check managed proxy owner", e))?;
-        if owner.is_some_and(|owner| ids.iter().any(|id| id != &owner)) {
-            return Err(route_conflict(proxy));
+        if let Some(owner) = owner {
+            if ids.iter().any(|id| id != &owner) {
+                return Err(route_conflict(proxy));
+            }
+            // 退役托管入口经节点发布取得新代次，通用选择仅沿当前账号绑定使用
+            let active: bool = sqlx::query_scalar("select exists(select 1 from provider_accounts a join outbound_proxies p on p.id=a.outbound_proxy_id where a.id=$1 and a.outbound_proxy_id=$2 and a.managed_egress_required and a.outbound_proxy_url=p.proxy_url and (a.egress_mode='inherit' or (a.egress_mode='subscription_node' and a.egress_generation=p.route_generation)))")
+                .bind(&owner).bind(proxy).fetch_one(&mut **tx).await
+                .map_err(|source|postgres_unavailable("check active managed account binding",source))?;
+            if !active {
+                return Err(route_conflict(proxy));
+            }
         }
     }
     Ok(())

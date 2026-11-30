@@ -546,7 +546,13 @@ impl CodexOAuthAdminService {
             .map_err(|_| CodexOAuthAdminError::TokenRejected)?
             .with_access_token_fallback(&secret.access_token);
         secret.id_token = Some(id_token);
-        let credential = if let Some(current) = current {
+        let credential = if let Some(mut current) = current {
+            current.credential = CodexCredentialCodec::with_oauth_context(
+                &current.credential,
+                Some(self.oauth_client_id.clone()),
+                Some(AUTHORIZATION_SCOPE.to_owned()),
+            )
+            .map_err(|_| CodexOAuthAdminError::TokenRejected)?;
             CompletedCodexOAuthCredential::Reauthorize(Box::new(
                 self.credentials
                     .prepare_oauth_rotation(
@@ -560,7 +566,7 @@ impl CodexOAuthAdminService {
             ))
         } else {
             let account_id = format!("acct_{}", Uuid::now_v7().simple());
-            let prepared = self
+            let mut prepared = self
                 .credentials
                 .prepare_unresolved_oauth(UnresolvedCodexOAuthCredential {
                     account_id,
@@ -573,6 +579,12 @@ impl CodexOAuthAdminService {
                     enabled: true,
                 })
                 .map_err(map_admin_error)?;
+            prepared.credential = CodexCredentialCodec::with_oauth_context(
+                &prepared.credential,
+                Some(self.oauth_client_id.clone()),
+                Some(AUTHORIZATION_SCOPE.to_owned()),
+            )
+            .map_err(|_| CodexOAuthAdminError::TokenRejected)?;
             CompletedCodexOAuthCredential::Create(Box::new(
                 gateway_core::account::NewProviderAccount {
                     model_access: Default::default(),

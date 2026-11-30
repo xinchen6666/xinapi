@@ -19,7 +19,9 @@ def affected_targets(paths):
             new_api = cpr = True
         if path.startswith(("services/new-api/", "deploy/docker/new-api.")):
             new_api = True
-        if path.startswith(("services/codex-proxy-rs/", "deploy/docker/cpr.")):
+        if path.startswith(
+            ("services/codex-proxy-rs/", "services/auth-helper/", "deploy/docker/cpr.")
+        ):
             cpr = True
     return {"new-api": new_api, "cpr": cpr}
 

@@ -46,6 +46,27 @@ impl CodexCredentialRepository {
         access_token_expires_at: Option<SystemTime>,
         next_refresh_at: Option<SystemTime>,
     ) -> Result<CredentialRevision, CredentialRepositoryError> {
+        self.rotate_refreshed_oauth_context(
+            account,
+            secret,
+            access_token_expires_at,
+            next_refresh_at,
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// 实际 OAuth client 与 scope 随成功交换进入同一次凭据 revision CAS
+    pub(crate) async fn rotate_refreshed_oauth_context(
+        &self,
+        account: &ProviderAccount,
+        secret: CodexOAuthSecret,
+        access_token_expires_at: Option<SystemTime>,
+        next_refresh_at: Option<SystemTime>,
+        oauth_client_id: Option<String>,
+        oauth_scope: Option<String>,
+    ) -> Result<CredentialRevision, CredentialRepositoryError> {
         let current = self
             .store
             .load_credential(account.id(), account.revision())
@@ -66,7 +87,11 @@ impl CodexCredentialRepository {
             .id_token
             .as_ref()
             .map(|value| value.expose_secret().to_owned());
-        let credential = CodexCredentialCodec::encode_complete(data)?;
+        let credential = CodexCredentialCodec::with_oauth_context(
+            &CodexCredentialCodec::encode_complete(data)?,
+            oauth_client_id,
+            oauth_scope,
+        )?;
         let update = CredentialCasUpdate::new(
             account.id().clone(),
             account.revision(),

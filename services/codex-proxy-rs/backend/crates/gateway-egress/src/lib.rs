@@ -1,4 +1,4 @@
-//! 网关 HTTP 与 WebSocket 出口：业务指定的代理优先，否则按目的地址使用部署环境
+//! 网关 HTTP 与 WebSocket 出口：显式直连或代理优先，其余请求按目的地址使用部署环境
 
 use gateway_core::account::{ManagedEgressDenied, ManagedEgressGate};
 use std::sync::{Arc, OnceLock};
@@ -106,6 +106,9 @@ pub fn http_client(proxy: Option<&OutboundProxy>) -> Result<ClientBuilder, Inval
     let mut builder = Client::builder().no_proxy();
     if let Some(proxy) = proxy {
         proxy.ensure_sendable().map_err(|_| InvalidOutboundProxy)?;
+        if proxy.is_direct() {
+            return Ok(builder);
+        }
         return Ok(builder.proxy(Proxy::all(proxy.expose_url()).map_err(|_| InvalidOutboundProxy)?));
     }
     let env = environment()?;
@@ -134,7 +137,7 @@ pub fn for_destination<'a>(
 ) -> Result<Option<&'a OutboundProxy>, InvalidOutboundProxy> {
     if let Some(proxy) = proxy {
         proxy.ensure_sendable().map_err(|_| InvalidOutboundProxy)?;
-        return Ok(Some(proxy));
+        return Ok((!proxy.is_direct()).then_some(proxy));
     }
     let env = environment()?;
     let (scheme, proxy) = match url.scheme() {

@@ -137,6 +137,13 @@ async fn initialize_inner(
         system.clone(),
         timezone,
     ));
+    let managed_routes = Arc::new(use_case::managed_routes::DefaultManagedRoutesService::new(
+        store.managed_routes(),
+        store.subscriptions(),
+        engines.clone(),
+        proxy_probe.clone(),
+        snapshot.clone(),
+    ));
     let credentials = Arc::new(
         CredentialsService::new(
             providers.clone(),
@@ -151,7 +158,8 @@ async fn initialize_inner(
             store.managed_routes(),
             engines.clone(),
             proxy_probe.clone(),
-        ),
+        )
+        .with_account_egress(managed_routes.clone(), store.settings(), engines.clone()),
     );
     let plugin_accounts = plugin_accounts.unwrap_or_else(|| {
         initialize_plugin_accounts(
@@ -174,13 +182,6 @@ async fn initialize_inner(
     public_services.register_settings(&settings)?;
     public_services.register_accounts(&accounts)?;
     public_services.register_usage_data(&usage_data)?;
-    let managed_routes = Arc::new(use_case::managed_routes::DefaultManagedRoutesService::new(
-        store.managed_routes(),
-        store.subscriptions(),
-        engines.clone(),
-        proxy_probe.clone(),
-        snapshot.clone(),
-    ));
     let services = AdminServices {
         peer_link: Arc::new(use_case::peer_link::DefaultPeerLinkService::new(
             store.client_keys(),

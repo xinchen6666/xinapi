@@ -60,11 +60,69 @@ pub struct ProviderBundle {
     worker_contributions: Vec<WorkerContribution>,
 }
 
-/// 构造 OpenAI 数据面、Provider-owned 后台任务与 Redis OAuth pending owner
+/// OpenAI 可选登录执行器与秘密读取端口在组装根注入；既有初始化入口继续复用
+pub struct OpenAiRuntimeBuilder {
+    config: OpenAiConfig,
+    ports: ProviderStorePorts,
+    upstream_info: Arc<dyn gateway_core::account::UpstreamInfoSource>,
+    login_executor: Option<Arc<dyn gateway_core::account::AccountLoginExecutor>>,
+    login_secrets: Option<Arc<dyn gateway_core::account::LoginCredentialStore>>,
+}
+
+impl OpenAiRuntimeBuilder {
+    pub fn new(
+        config: OpenAiConfig,
+        ports: ProviderStorePorts,
+        upstream_info: Arc<dyn gateway_core::account::UpstreamInfoSource>,
+    ) -> Self {
+        Self {
+            config,
+            ports,
+            upstream_info,
+            login_executor: None,
+            login_secrets: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_account_login(
+        mut self,
+        executor: Arc<dyn gateway_core::account::AccountLoginExecutor>,
+        login_secrets: Arc<dyn gateway_core::account::LoginCredentialStore>,
+    ) -> Self {
+        self.login_executor = Some(executor);
+        self.login_secrets = Some(login_secrets);
+        self
+    }
+
+    pub async fn initialize(self) -> Result<ProviderBundle, OpenAiInitializeError> {
+        initialize_runtime(
+            self.config,
+            self.ports,
+            self.upstream_info,
+            self.login_executor,
+            self.login_secrets,
+        )
+        .await
+    }
+}
+
 pub async fn initialize(
     config: OpenAiConfig,
     ports: ProviderStorePorts,
     upstream_info: Arc<dyn gateway_core::account::UpstreamInfoSource>,
+) -> Result<ProviderBundle, OpenAiInitializeError> {
+    OpenAiRuntimeBuilder::new(config, ports, upstream_info)
+        .initialize()
+        .await
+}
+
+async fn initialize_runtime(
+    config: OpenAiConfig,
+    ports: ProviderStorePorts,
+    upstream_info: Arc<dyn gateway_core::account::UpstreamInfoSource>,
+    login_executor: Option<Arc<dyn gateway_core::account::AccountLoginExecutor>>,
+    login_secrets: Option<Arc<dyn gateway_core::account::LoginCredentialStore>>,
 ) -> Result<ProviderBundle, OpenAiInitializeError> {
     let provider_kind =
         ProviderKind::new("openai").map_err(|_| OpenAiInitializeError::InvalidProviderKind)?;
@@ -208,7 +266,16 @@ pub async fn initialize(
         )
         .map_err(|_| OpenAiInitializeError::TokenClient)?,
     );
-    let refresher: Arc<dyn TokenRefresher> = token_client.clone();
+    let refresher: Arc<dyn TokenRefresher> = if let Some(executor) = login_executor.as_ref() {
+        Arc::new(credential::login::LoginTokenRefresher::new(
+            token_client.clone(),
+            executor.clone(),
+            login_secrets,
+            Arc::clone(&quota),
+        ))
+    } else {
+        token_client.clone()
+    };
     let exchanger: Arc<dyn AuthorizationCodeExchanger> = token_client.clone();
     let credential_admin = Arc::new(
         CodexCredentialAdminService::new(
@@ -251,6 +318,7 @@ pub async fn initialize(
             profile_statistics,
             quota: Arc::clone(&quota),
             catalog: Arc::clone(&catalog),
+            login_executor,
         },
         websocket_pool,
         desktop_release_status,

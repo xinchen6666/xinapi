@@ -302,6 +302,26 @@ pub trait ProviderAdmin: Send + Sync {
         Err(ProviderAdminError::new(ProviderAdminErrorKind::Unsupported))
     }
 
+    /// 显式出口的凭据文档由原 Provider importer 校验并收敛为单账号提交
+    async fn prepare_managed_credential_import(
+        &self,
+        _pending: crate::model::provider_credentials::PendingAuthorizationMutation,
+        _account_id: ProviderAccountId,
+        _document: ProviderDocument,
+    ) -> Result<PreparedAuthorizationCommit, ProviderAdminError> {
+        Err(ProviderAdminError::new(ProviderAdminErrorKind::Unsupported))
+    }
+
+    /// 登录执行结果由 Provider 验签、核对客户端与验证实际资源资格
+    async fn prepare_account_login(
+        &self,
+        _pending: crate::model::provider_credentials::PendingAuthorizationMutation,
+        _account_id: ProviderAccountId,
+        _credentials: gateway_core::account::AccountLoginCredentials,
+    ) -> Result<PreparedAuthorizationCommit, ProviderAdminError> {
+        Err(ProviderAdminError::new(ProviderAdminErrorKind::Unsupported))
+    }
+
     async fn start_authorization(
         &self,
         pending: crate::model::provider_credentials::PendingAuthorizationMutation,

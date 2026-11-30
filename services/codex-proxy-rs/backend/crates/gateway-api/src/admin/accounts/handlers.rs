@@ -1,5 +1,6 @@
 //! 账号管理路由与 HTTP handler 编排
 
+use gateway_admin::model::account_authorization::UpdateAccountEgress;
 use gateway_core::engine::probe::AccountProbeTarget;
 
 use crate::auth::SessionState;
@@ -24,6 +25,10 @@ where
         .route("/api/admin/accounts/refresh", post(refresh_account::<S>))
         .route("/api/admin/accounts/recover", post(recover_account::<S>))
         .route("/api/admin/accounts/update", post(update_account::<S>))
+        .route(
+            "/api/admin/accounts/egress",
+            post(update_account_egress::<S>),
+        )
         .route("/api/admin/accounts/delete", post(delete_accounts::<S>))
         .route(
             "/api/admin/accounts/batch-update",
@@ -117,13 +122,25 @@ where
     let command = query.validate().map_err(map_wire_error)?;
     let page = command.page;
     let page_size = command.page_size.get();
-    let result = state
-        .admin_services()
-        .accounts()
-        .list(command)
+    let services = state.admin_services();
+    let accounts = services.accounts();
+    let result = accounts.list(command).await.map_err(map_service_error)?;
+    let account_ids = result
+        .items
+        .iter()
+        .map(|item| ProviderAccountId::new(item.account.id.clone()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| AdminError::internal())?;
+    let facts = accounts
+        .authorization_facts(&account_ids)
         .await
         .map_err(map_service_error)?;
-    let data = account_page_data(result, page, page_size, Utc::now(), time);
+    let mut data = account_page_data(result, page, page_size, Utc::now(), time);
+    for account in &mut data.items {
+        if let Some(facts) = facts.get(&account.id) {
+            apply_account_authorization_facts(account, facts);
+        }
+    }
     Ok(AdminResponse::new(StatusCode::OK, AdminEnvelope::ok(data)))
 }
 
@@ -137,20 +154,26 @@ where
 {
     let time = crate::time::TimePresenter::new(state.admin_services().timezone());
     let account_id = query.into_id().map_err(map_wire_error)?;
-    let result = state
-        .admin_services()
-        .accounts()
+    let services = state.admin_services();
+    let accounts = services.accounts();
+    let result = accounts
         .quota(&account_id, false)
         .await
         .map_err(map_service_error)?;
-    let configuration = state
-        .admin_services()
-        .accounts()
+    let configuration = accounts
         .account_configuration(&account_id)
         .await
         .map_err(map_service_error)?;
+    let facts = accounts
+        .authorization_facts(std::slice::from_ref(&account_id))
+        .await
+        .map_err(map_service_error)?;
+    let mut account = account_view(result, Utc::now(), time);
+    if let Some(facts) = facts.get(&account.id) {
+        apply_account_authorization_facts(&mut account, facts);
+    }
     let data = AccountDetailData {
-        account: account_view(result, Utc::now(), time),
+        account,
         credential_configuration: configuration.map(provider_document_value),
     };
     Ok(AdminResponse::new(StatusCode::OK, AdminEnvelope::ok(data)))
@@ -165,19 +188,43 @@ where
     S: SessionState + Send + Sync,
 {
     let time = crate::time::TimePresenter::new(state.admin_services().timezone());
+    let authorization_center = query.authorization_center;
     let ids = query.into_ids().map_err(map_wire_error)?;
-    let result = state
-        .admin_services()
-        .accounts()
-        .export(&auth.context().mutation_context(), ids)
-        .await
-        .map_err(map_service_error)?;
+    let services = state.admin_services();
+    let accounts = services.accounts();
+    let context = auth.context().mutation_context();
+    let result = if authorization_center {
+        accounts.export_authorization_center(&context, ids).await
+    } else {
+        accounts.export(&context, ids).await
+    }
+    .map_err(map_service_error)?;
     let data = AccountExportData::from_result(result, time);
     let mut response = AdminResponse::new(StatusCode::OK, AdminEnvelope::ok(data)).into_response();
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
+}
+
+async fn update_account_egress<S>(
+    auth: AdminAuth,
+    State(state): State<S>,
+    AdminJson(command): AdminJson<UpdateAccountEgress>,
+) -> Result<impl IntoResponse, AdminError>
+where
+    S: SessionState + Send + Sync,
+{
+    let result = state
+        .admin_services()
+        .credentials()
+        .update_account_egress(command, &auth.context().mutation_context())
+        .await
+        .map_err(map_service_error)?;
+    Ok(AdminResponse::new(
+        StatusCode::OK,
+        AdminEnvelope::ok(result),
+    ))
 }
 
 async fn import_accounts<S>(

@@ -14,13 +14,17 @@ type AccountEgressPageMeta struct {
 }
 
 type AccountEgressAccount struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Provider        string  `json:"provider"`
-	Status          string  `json:"status"`
-	Enabled         bool    `json:"enabled"`
-	PlanType        *string `json:"planType"`
-	OutboundProxyID *string `json:"outboundProxyId"`
+	ID                  string  `json:"id"`
+	Name                string  `json:"name"`
+	Provider            string  `json:"provider"`
+	Status              string  `json:"status"`
+	Enabled             bool    `json:"enabled"`
+	PlanType            *string `json:"planType"`
+	OutboundProxyID     *string `json:"outboundProxyId"`
+	EgressMode          string  `json:"egressMode,omitempty"`
+	AuthenticationKind  string  `json:"authenticationKind,omitempty"`
+	RouteGeneration     *uint64 `json:"routeGeneration,omitempty"`
+	HasLoginCredentials *bool   `json:"hasLoginCredentials,omitempty"`
 }
 
 // AccountEgressSubscriptionPreview 只保留订阅预览的展示字段，CPR 返回的其余字段丢弃。

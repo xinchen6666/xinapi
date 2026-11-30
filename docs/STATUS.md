@@ -2,7 +2,7 @@
 
 目标：[xinchen6666/xinapi](https://github.com/xinchen6666/xinapi)，单机 Docker Compose。更新：2026-11-28（Asia/Shanghai）。**本表是 X 任务的唯一进度来源**；主干收拢与部署状态分别见[交接单](HANDOFF.md)。
 
-当前 X11 官方登录与 Token 导入双入口已实现并部署，链接重开、取消终态、固定出口和隔离模型调用验证通过。真实账号由持有人在页面接入，见[账号接入修订](worklog/X11-account-access.md)。X16 的五服务与五条 ECH 节点继续运行。
+当前 X11 统一账号授权中心与弹性出口已完成源码与主要实际运行验证：独立导航、OAuth／自动登录／AT／RT／JSON接入、显式直连／订阅节点／自定义代理、AES-256-GCM续登及六格式导出落地。Rust／Go／前端构建与已有相关回归通过，真实CPR登录、AES重启／归属、RT失效续登、Mihomo订阅与撤销停发、BFF会话／写入／敏感下载已验证；当前收拢最终浏览器与任务分支交付，见[本轮日志](worklog/X11-auth-center.md)。第三方真实账号与生产部署保留待验；前轮部署事实见[前轮修订](worklog/X11-account-access.md)。
 
 | ID | 状态 | 负责人／工作域 | 最近事实或验收入口 |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@
 | X08 | done | lead；审核修复已交付 | R1–R9及DNS语义修复完成；61项真实引擎场景、既有回归与[PR CI](https://github.com/xinchen6666/xinapi/actions/runs/45667344429)通过，见 [修复记录](worklog/X08-fix.md)与[E027](VALIDATION.md#e027-x08审核修复复验)；[Draft PR #7](https://github.com/xinchen6666/xinapi/pull/7) 保留修复后审阅入口 |
 | X09 | done | lead；账号绑定与换路已交付 | 41项真实运行场景、既有回归及[PR CI](https://github.com/xinchen6666/xinapi/actions/runs/45690896769)通过；[Draft PR #8](https://github.com/xinchen6666/xinapi/pull/8)保留复审入口，见[X09日志](worklog/X09.md)与[E028](VALIDATION.md#e028-x09账号绑定及换路) |
 | X10 | done | lead；严格出口已交付 | 331次实际请求观测、12项网关场景及124项既有回归通过；165次故障调用的上游／默认出口增量均零，已交付[Draft PR #9](https://github.com/xinchen6666/xinapi/pull/9)，见[X10日志](worklog/X10.md)与[E029](VALIDATION.md#e029-x10严格出口与故障停发) |
-| X11 | done | lead；OAuth与只读回执已交付 | [原 PR #10](https://github.com/xinchen6666/xinapi/pull/10)记录 38 项运行、168 项三数据库检查与浏览器完成／取消。既有权限字段断言已在[主干收拢](worklog/X11-consolidation.md)按授权更新并复跑通过；历史证据见 [E030](VALIDATION.md#e030-x11管理员oauth与回执恢复) |
+| X11 | in_progress | lead 统筹；指定会话与 auth-worker 分域实现 | 既有 OAuth／Token 接入已交付；本轮独立授权中心、弹性出口、加密续登及多格式导出正在实施，见[本轮日志](worklog/X11-auth-center.md)。历史证据保留 [E030](VALIDATION.md#e030-x11管理员oauth与回执恢复) |
 | X12 | done | lead；CPR 引擎／账号、Go BFF、Web | [PR #12](https://github.com/xinchen6666/xinapi/pull/12)经审阅修订以普通合并提交进入主干，主干双镜像成功；管理工作台实测见[工作日志](worklog/X12.md) |
 | X13 | done | lead；成员授权、固定渠道与管理界面 | [PR #13](https://github.com/xinchen6666/xinapi/pull/13)经复审以普通合并提交进入主干，主干双镜像成功；成员授权实际验证见[工作日志](worklog/X13.md) |
 | X14 | done | lead；模型转发、用量事实与联调 | [PR #14](https://github.com/xinchen6666/xinapi/pull/14)经复审以普通合并提交进入主干，主干双镜像成功；真实模型链路与成员用量实测见[工作日志](worklog/X14.md) |

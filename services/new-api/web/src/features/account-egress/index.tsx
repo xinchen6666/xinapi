@@ -17,12 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SubscriptionPreview } from '@/features/subscription-preview'
 import { toIntlLocale } from '@/i18n/languages'
@@ -38,8 +40,6 @@ import { useAuthStore } from '@/stores/auth-store'
 import { AccountTable } from './account-table'
 import { getEgressProxies } from './api'
 import { EnginePanel } from './engine-panel'
-import { OAuthPanel } from './oauth-panel'
-import type { AccountOAuthTarget } from './oauth-types'
 import { ReadOnlyList } from './read-only-list'
 import type { EgressProxy } from './types'
 import { egressSectionSchema, type EgressSection } from './workspace-section'
@@ -66,10 +66,7 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const user = useAuthStore((state) => state.auth.user)
   const queryClient = useQueryClient()
-  const onSectionChange = props.onSectionChange
-  const [startTarget, setStartTarget] = useState<
-    AccountOAuthTarget | 'new' | null
-  >(null)
+  const navigate = useNavigate()
   const [accessRevoked, setAccessRevoked] = useState(false)
   const userId = user?.id
   const canRead =
@@ -87,53 +84,36 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
       ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
       ADMIN_PERMISSION_ACTIONS.AUTHORIZE
     )
-  const section =
-    props.section === 'oauth' && !canAuthorize ? 'accounts' : props.section
-
-  const clearPermission = useCallback(
-    (action: 'read' | 'authorize') => {
-      const auth = useAuthStore.getState().auth
-      const current = auth.user
-      if (
-        current &&
-        current.id === userId &&
-        (auth.session?.sid ?? '') === props.sessionId
-      ) {
-        auth.setUser({
-          ...current,
-          permissions: {
-            ...current.permissions,
-            admin_permissions: {
-              ...current.permissions?.admin_permissions,
-              account_egress: {
-                ...current.permissions?.admin_permissions?.account_egress,
-                [action]: false,
-              },
-            },
-          },
-        })
-      }
-      const scope =
-        action === 'authorize'
-          ? ['account-egress', userId, 'oauth']
-          : ['account-egress', userId]
-      void queryClient
-        .cancelQueries({ queryKey: scope })
-        .then(() => queryClient.removeQueries({ queryKey: scope }))
-    },
-    [props.sessionId, queryClient, userId]
-  )
-
-  const handleAuthorizationDenied = useCallback(() => {
-    setStartTarget(null)
-    onSectionChange('accounts')
-    clearPermission('authorize')
-  }, [onSectionChange, clearPermission])
+  const section = props.section === 'oauth' ? 'accounts' : props.section
   const handleAccessDenied = useCallback(() => {
     setAccessRevoked(true)
-    clearPermission('read')
-  }, [clearPermission])
-
+    const auth = useAuthStore.getState().auth
+    const current = auth.user
+    if (
+      current &&
+      current.id === userId &&
+      (auth.session?.sid ?? '') === props.sessionId
+    ) {
+      auth.setUser({
+        ...current,
+        permissions: {
+          ...current.permissions,
+          admin_permissions: {
+            ...current.permissions?.admin_permissions,
+            account_egress: {
+              ...current.permissions?.admin_permissions?.account_egress,
+              read: false,
+            },
+          },
+        },
+      })
+    }
+    void queryClient
+      .cancelQueries({ queryKey: ['account-egress', userId] })
+      .then(() =>
+        queryClient.removeQueries({ queryKey: ['account-egress', userId] })
+      )
+  }, [props.sessionId, queryClient, userId])
   const proxyColumns: ColumnDef<EgressProxy>[] = [
     {
       accessorKey: 'name',
@@ -163,18 +143,19 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
       cell: ({ row }) => <span className='break-all'>{row.original.id}</span>,
     },
   ]
-  const tableSection =
-    section === 'accounts' || section === 'proxies' || section === 'oauth'
   return (
     <Tabs
       className='min-h-0 flex-1'
       value={section}
       onValueChange={(value) => {
         const choice = egressSectionSchema.safeParse(value)
-        if (choice.success) onSectionChange(choice.data)
+        if (choice.success) props.onSectionChange(choice.data)
       }}
     >
-      <SectionPageLayout fixedContent={tableSection} stackActionsOnMobile>
+      <SectionPageLayout
+        fixedContent={section === 'accounts' || section === 'proxies'}
+        stackActionsOnMobile
+      >
         <SectionPageLayout.Title>
           {t('Accounts and Egress')}
         </SectionPageLayout.Title>
@@ -190,14 +171,18 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
               <TabsTrigger value='sources'>
                 {t('Sources and nodes')}
               </TabsTrigger>
-              {canAuthorize && (
-                <TabsTrigger value='oauth'>
-                  {t('Account authorizations')}
-                </TabsTrigger>
-              )}
               <TabsTrigger value='engines'>{t('Engines')}</TabsTrigger>
               <TabsTrigger value='proxies'>{t('Egress proxies')}</TabsTrigger>
             </TabsList>
+            {canAuthorize && (
+              <Button
+                variant='outline'
+                nativeButton={false}
+                render={<Link to='/account-authorization' />}
+              >
+                {t('Authorization center')}
+              </Button>
+            )}
           </SectionPageLayout.Actions>
         )}
         <SectionPageLayout.Content>
@@ -211,10 +196,12 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
                   userId={user.id}
                   sessionId={props.sessionId}
                   onAccessDenied={handleAccessDenied}
-                  onReauthorize={(target) => {
-                    setStartTarget(target)
-                    onSectionChange('oauth')
-                  }}
+                  onReauthorize={(target) =>
+                    void navigate({
+                      to: '/account-authorization',
+                      search: { account_id: target.account_id },
+                    })
+                  }
                 />
               </TabsContent>
               <TabsContent value='sources'>
@@ -223,21 +210,6 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
               <TabsContent value='engines'>
                 <EnginePanel />
               </TabsContent>
-              {canAuthorize && (
-                <TabsContent
-                  value='oauth'
-                  className='flex h-full min-h-0 flex-col'
-                >
-                  <OAuthPanel
-                    userId={user.id}
-                    sessionId={props.sessionId}
-                    startTarget={startTarget}
-                    onStart={() => setStartTarget('new')}
-                    onCloseStart={() => setStartTarget(null)}
-                    onAccessDenied={handleAuthorizationDenied}
-                  />
-                </TabsContent>
-              )}
               <TabsContent
                 value='proxies'
                 className='flex h-full min-h-0 flex-col'

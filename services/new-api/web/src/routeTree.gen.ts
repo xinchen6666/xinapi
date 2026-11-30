@@ -34,6 +34,7 @@ import { Route as PricingIndexRouteImport } from './routes/pricing/index'
 import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
 import { Route as authUserResetRouteImport } from './routes/(auth)/user/reset'
+import { Route as AuthenticatedAccountAuthorizationIndexRouteImport } from './routes/_authenticated/account-authorization/index'
 import { Route as AuthenticatedAccountEgressIndexRouteImport } from './routes/_authenticated/account-egress/index'
 import { Route as AuthenticatedChannelsIndexRouteImport } from './routes/_authenticated/channels/index'
 import { Route as AuthenticatedChatChatIdRouteImport } from './routes/_authenticated/chat/$chatId'
@@ -201,6 +202,12 @@ const authUserResetRoute = authUserResetRouteImport.update({
   path: '/user/reset',
   getParentRoute: () => authRouteRoute,
 } as any)
+const AuthenticatedAccountAuthorizationIndexRoute =
+  AuthenticatedAccountAuthorizationIndexRouteImport.update({
+    id: '/account-authorization/',
+    path: '/account-authorization/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAccountEgressIndexRoute =
   AuthenticatedAccountEgressIndexRouteImport.update({
     id: '/account-egress/',
@@ -480,6 +487,7 @@ export interface FileRoutesByFullPath {
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/account-authorization/': typeof AuthenticatedAccountAuthorizationIndexRoute
   '/account-egress/': typeof AuthenticatedAccountEgressIndexRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
@@ -546,6 +554,7 @@ export interface FileRoutesByTo {
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/account-authorization': typeof AuthenticatedAccountAuthorizationIndexRoute
   '/account-egress': typeof AuthenticatedAccountEgressIndexRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
@@ -616,6 +625,7 @@ export interface FileRoutesById {
   '/_authenticated/models/$section': typeof AuthenticatedModelsSectionRoute
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/_authenticated/account-authorization/': typeof AuthenticatedAccountAuthorizationIndexRoute
   '/_authenticated/account-egress/': typeof AuthenticatedAccountEgressIndexRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
@@ -685,6 +695,7 @@ export interface FileRouteTypes {
     | '/models/$section'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
+    | '/account-authorization/'
     | '/account-egress/'
     | '/channels/'
     | '/dashboard/'
@@ -751,6 +762,7 @@ export interface FileRouteTypes {
     | '/models/$section'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
+    | '/account-authorization'
     | '/account-egress'
     | '/channels'
     | '/dashboard'
@@ -820,6 +832,7 @@ export interface FileRouteTypes {
     | '/_authenticated/models/$section'
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
+    | '/_authenticated/account-authorization/'
     | '/_authenticated/account-egress/'
     | '/_authenticated/channels/'
     | '/_authenticated/dashboard/'
@@ -1053,6 +1066,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/user/reset'
       preLoaderRoute: typeof authUserResetRouteImport
       parentRoute: typeof authRouteRoute
+    }
+    '/_authenticated/account-authorization/': {
+      id: '/_authenticated/account-authorization/'
+      path: '/account-authorization'
+      fullPath: '/account-authorization/'
+      preLoaderRoute: typeof AuthenticatedAccountAuthorizationIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/account-egress/': {
       id: '/_authenticated/account-egress/'
@@ -1449,6 +1469,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedModelsSectionRoute: typeof AuthenticatedModelsSectionRoute
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
   AuthenticatedUsageLogsAuditRoute: typeof AuthenticatedUsageLogsAuditRoute
+  AuthenticatedAccountAuthorizationIndexRoute: typeof AuthenticatedAccountAuthorizationIndexRoute
   AuthenticatedAccountEgressIndexRoute: typeof AuthenticatedAccountEgressIndexRoute
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
   AuthenticatedDashboardIndexRoute: typeof AuthenticatedDashboardIndexRoute
@@ -1479,6 +1500,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedModelsSectionRoute: AuthenticatedModelsSectionRoute,
   AuthenticatedUsageLogsSectionRoute: AuthenticatedUsageLogsSectionRoute,
   AuthenticatedUsageLogsAuditRoute: AuthenticatedUsageLogsAuditRoute,
+  AuthenticatedAccountAuthorizationIndexRoute:
+    AuthenticatedAccountAuthorizationIndexRoute,
   AuthenticatedAccountEgressIndexRoute: AuthenticatedAccountEgressIndexRoute,
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,
   AuthenticatedDashboardIndexRoute: AuthenticatedDashboardIndexRoute,

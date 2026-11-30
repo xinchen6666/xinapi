@@ -304,6 +304,12 @@ pub struct AccountView {
     pub capabilities: AccountCapabilitiesView,
     pub outbound_proxy_id: Option<String>,
     pub outbound_proxy_endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub egress_mode: Option<gateway_admin::model::account_authorization::AccountEgressMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route_generation: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_login_credentials: Option<bool>,
     pub id: String,
     pub name: String,
     pub notes: Option<String>,
@@ -620,6 +626,8 @@ impl AccountProfileAvatarQuery {
 pub struct AccountExportQuery {
     pub account_ids: String,
     pub confirm: String,
+    #[serde(rename = "authorization_center", default)]
+    pub authorization_center: bool,
 }
 
 impl AccountExportQuery {

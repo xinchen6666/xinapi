@@ -37,6 +37,24 @@ pub trait OAuthOperationStore: Send + Sync {
         started: AuthorizationStarted,
         observation: crate::model::managed_routes::RouteObservation,
     ) -> AdminStoreResult<OAuthOperation>;
+    /// 显式直连与自定义代理沿同一冻结提交边界，订阅保留节点观测
+    async fn ready_selected(
+        &self,
+        operation_id: &str,
+        owner: &MutationActor,
+        started: AuthorizationStarted,
+        observation: Option<crate::model::managed_routes::RouteObservation>,
+    ) -> AdminStoreResult<OAuthOperation> {
+        match observation {
+            Some(observation) => self.ready(operation_id, owner, started, observation).await,
+            None => Err(super::store::AdminStoreError::new(
+                super::store::AdminStoreErrorKind::Unavailable,
+                "oauth operation",
+                "显式出口授权存储服务暂缺",
+            )),
+        }
+    }
+
     async fn claim(
         &self,
         operation_id: &str,

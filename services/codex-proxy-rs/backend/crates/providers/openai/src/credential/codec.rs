@@ -209,6 +209,23 @@ impl CodexCredentialCodec {
         Ok(data)
     }
 
+    /// 将本次授权的实际 OAuth 上下文写入 Provider-owned 凭据
+    pub(crate) fn with_oauth_context(
+        credential: &PlaintextCredential,
+        client_id: Option<String>,
+        scope: Option<String>,
+    ) -> Result<PlaintextCredential, CodexCredentialDataError> {
+        let mut data = Self::decode_complete(credential)?;
+        let oauth = data.oauth_mut().ok_or(CodexCredentialDataError::Invalid)?;
+        if client_id.is_some() && client_id != oauth.oauth_client_id {
+            oauth.oauth_scope = scope;
+        } else {
+            oauth.oauth_scope = scope.or_else(|| oauth.oauth_scope.take());
+        }
+        oauth.oauth_client_id = client_id.or_else(|| oauth.oauth_client_id.take());
+        Self::encode_complete(data)
+    }
+
     pub fn preserve_installation_id(
         incoming: &PlaintextCredential,
         existing: &PlaintextCredential,
@@ -219,6 +236,14 @@ impl CodexCredentialCodec {
             (CodexCredentialData::OAuth(incoming), CodexCredentialData::OAuth(existing)) => {
                 incoming.installation_id = existing.installation_id;
                 incoming.transport = existing.transport;
+                let client_changed = incoming.oauth_client_id.is_some()
+                    && incoming.oauth_client_id != existing.oauth_client_id;
+                incoming.oauth_client_id =
+                    incoming.oauth_client_id.take().or(existing.oauth_client_id);
+                if !client_changed {
+                    incoming.oauth_scope = incoming.oauth_scope.take().or(existing.oauth_scope);
+                    incoming.id_token = incoming.id_token.take().or(existing.id_token);
+                }
             }
             (CodexCredentialData::ApiKey(incoming), CodexCredentialData::ApiKey(existing)) => {
                 incoming.installation_id = existing.installation_id;
@@ -295,7 +320,18 @@ fn validate(data: &CodexCredentialData) -> Result<(), CodexCredentialDataError> 
     let (installation_id, cookies) = match data {
         CodexCredentialData::ApiKey(_) => return Err(CodexCredentialDataError::Invalid),
         CodexCredentialData::OAuth(data) => {
-            if data.schema_version != CODEX_CREDENTIAL_SCHEMA_VERSION {
+            if data.schema_version != CODEX_CREDENTIAL_SCHEMA_VERSION
+                || data.oauth_client_id.as_deref().is_some_and(|value| {
+                    value.is_empty()
+                        || value.len() > 512
+                        || value
+                            .chars()
+                            .any(|ch| ch.is_whitespace() || ch.is_control())
+                })
+                || data.oauth_scope.as_deref().is_some_and(|value| {
+                    value.is_empty() || value.len() > 2048 || value.chars().any(char::is_control)
+                })
+            {
                 return Err(CodexCredentialDataError::Invalid);
             }
             (&data.installation_id, &data.cookies)

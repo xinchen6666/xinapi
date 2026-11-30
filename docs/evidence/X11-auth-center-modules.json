@@ -1,0 +1,374 @@
+{
+  "task": "X11-auth-center",
+  "status": "verified_local",
+  "checked_at": "2026-11-30T06:22:05Z",
+  "source_state": "task/X11-auth-center working tree; module checks precede full integration",
+  "synthetic_data": true,
+  "checks": [
+    {
+      "module": "services/new-api/service/cpr_account_export_formats.go",
+      "runtime": "Go 1.26.10 in container with network none and GOMAXPROCS=2",
+      "result": "passed",
+      "count": 47,
+      "coverage": [
+        "AT and RT text selection order",
+        "generic JSON",
+        "sub2api field contract",
+        "Codex token fields",
+        "CPA ZIP entries",
+        "selected-account correspondence",
+        "required fields",
+        "OAuth client compatibility",
+        "excluded login and proxy secrets"
+      ],
+      "boundary": "Production formatter source; temporary adapters for common JSON and service error types; no BFF or CPR network in this check"
+    },
+    {
+      "module": "services/auth-helper",
+      "runtime": "Python 3.12.3; curl_cffi 0.17.0; local HTTPS auth service and HTTP CONNECT proxy",
+      "result": "passed",
+      "count": 64,
+      "coverage": [
+        "per-request egress revocation stops later credential sends",
+        "Platform and Codex fixed OAuth profiles",
+        "PKCE token exchange",
+        "TOTP and MFA",
+        "explicit proxy observed",
+        "direct excludes environment proxy",
+        "state and callback target validation",
+        "challenge and rate limit handling",
+        "invalid refresh grant versus network failure",
+        "safe error output",
+        "untrusted TLS certificate rejected"
+      ],
+      "boundary": "Real HTTP, TLS and proxy transport to synthetic upstream; temporary CA and DNS resolution stay in private harness"
+    },
+    {
+      "module": "services/auth-helper/auth_worker.py",
+      "runtime": "Python 3.12.3 child process stdin/stdout",
+      "result": "passed",
+      "count": 5,
+      "coverage": [
+        "empty input",
+        "invalid JSON",
+        "null input",
+        "input byte limit",
+        "invalid TOTP with safe output and empty stderr"
+      ]
+    },
+    {
+      "module": "services/auth-helper controlled admission IPC",
+      "runtime": "Python 3.12.3 child process --admission",
+      "result": "passed",
+      "count": 3,
+      "coverage": [
+        "parent refuses next request",
+        "invalid acknowledgement rejects next request",
+        "numeric acknowledgement rejected"
+      ],
+      "boundary": "Real process pipes; refusal occurs before any upstream connection"
+    },
+    {
+      "module": "services/auth-helper proxy URL contract",
+      "runtime": "Python 3.12.3; isolated session-factory boundary",
+      "result": "passed",
+      "count": 7,
+      "coverage": [
+        "HTTP and HTTPS default ports",
+        "explicit HTTP and SOCKS ports",
+        "missing SOCKS port",
+        "zero proxy port",
+        "proxy query rejection"
+      ],
+      "boundary": "No network; same-source 48 real TLS/CONNECT cases passed again after proxy validation change"
+    },
+    {
+      "module": "CPR image build context and check selection",
+      "runtime": "Python 3.12.3; local synthetic Git source archive",
+      "result": "passed",
+      "count": 13,
+      "coverage": [
+        "helper selected from same source version",
+        "working and private files excluded",
+        "CPR context retained",
+        "historical target without helper",
+        "foreign helper path rejected",
+        "helper change selects CPR",
+        "New API and documentation selection retained"
+      ],
+      "boundary": "Production context preparation and target selection; source-identity and Git file-read adapters avoid artifact identity checks; image compilation remains pending"
+    }
+  ],
+  "rust_regressions": {
+    "runtime": "Rust 1.99.1, existing tests",
+    "result": "passed",
+    "admin_credentials": 31,
+    "openai_credentials": 304,
+    "boundary": "First Provider run exposed two compatibility regressions, both corrected in production source; all 335 rerun passed; formal test source retained"
+  },
+  "rust_executable": {
+    "runtime": "Rust 1.99.1",
+    "command": "cargo build --bin codex-proxy-rs --locked --offline -j 2",
+    "result": "passed",
+    "duration": "6m03s",
+    "cli_help": "passed in existing runtime image with network none",
+    "boundary": "Subsequent Token parser and refresh-classification compatibility fixes are under regression rerun"
+  },
+  "browser_fixture": {
+    "runtime": "Playwright 1.56.1 / Chromium Headless Shell 141.0.7390.37",
+    "result": "passed",
+    "cases": 11,
+    "unexpected_api_paths": 0,
+    "page_errors": 0,
+    "coverage": [
+      "independent navigation",
+      "login challenge and secret clearing",
+      "RT import",
+      "custom proxy creation and OAuth selection",
+      "subscription node selection",
+      "old authorization tab migration",
+      "credential Blob download",
+      "saved-account egress switch",
+      "reauthorization retains target",
+      "mobile layout",
+      "credentials excluded from browser persistence"
+    ],
+    "api_source": "synthetic browser routes",
+    "temporary_server": "stopped",
+    "boundary": "Actual production frontend with fixture APIs; real CPR/BFF integration remains pending"
+  },
+  "rust_compile": {
+    "runtime": "Rust 1.99.1",
+    "command": "cargo check --workspace --locked --offline -j 2",
+    "result": "passed",
+    "incremental_seconds": 26.32,
+    "boundary": "Full workspace type compilation; tests, executable linking and runtime checks remain pending"
+  },
+  "postgres_migration": {
+    "runtime": "PostgreSQL 18 bookworm, isolated container with network none and temporary RAM storage",
+    "result": "passed",
+    "coverage": [
+      "50 SQL migrations in fresh schema",
+      "49 old migrations then 0050 upgrade",
+      "legacy account profile and inherit generation retained",
+      "managed account subscription mode/generation backfill",
+      "login credential deletion cascades with account"
+    ],
+    "boundary": "Real SQL execution with synthetic account records and minimal migration history table; SQLx startup, actual AES roundtrip and stored reauthorization cleanup remain pending",
+    "temporary_database": "stopped"
+  },
+  "web_build_tests": {
+    "runtime": "Bun 1.4.4 / Vitest 5.0.4 / rsbuild 2.2.0",
+    "result": "passed",
+    "existing_test_files": 7,
+    "existing_tests": 52,
+    "build_seconds": 34.7,
+    "boundary": "Production build and related existing tests; 11 browser fixture paths passed, real BFF pending"
+  },
+  "rust_format": {
+    "runtime": "Rust 1.99.1 / rustfmt 1.10.0",
+    "command": "cargo fmt --all -- --check",
+    "result": "passed",
+    "boundary": "Full workspace check and executable build subsequently passed; later compatibility fixes preserve formatting"
+  },
+  "web_typecheck": {
+    "runtime": "Bun 1.4.4",
+    "result": "passed",
+    "files": 1557,
+    "projects": 2,
+    "boundary": "Production build, lint and existing regressions subsequently passed; browser APIs synthetic"
+  },
+  "go_integration": {
+    "runtime": "Go 1.26.10 linux/amd64",
+    "result": "passed",
+    "coverage": [
+      "selected existing middleware and service regressions",
+      "complete existing service/authz regressions",
+      "controller/router/service/DTO/middleware/authz package build"
+    ],
+    "last_confirmed_container_exit": "2026-11-29T19:22:30.946623509Z",
+    "exit_code": 0,
+    "oom": false,
+    "boundary": "Read back safe original build output and exit record; later source changes need affected checks"
+  },
+  "oidc_parameter_check": {
+    "source": "https://auth.openai.com/.well-known/openid-configuration",
+    "http_status": 200,
+    "confirmed": [
+      "issuer",
+      "fixed JWKS URI",
+      "RS256",
+      "S256",
+      "Platform authorization and token endpoints"
+    ],
+    "boundary": "Official discovery metadata only; third-party account login remains not_run"
+  },
+  "initial_failures": [
+    {
+      "area": "export harness",
+      "result": "fixture supplied two accounts for one-account selection",
+      "resolution": "Corrected fixture to match the production selected-account response; rerun passed"
+    },
+    {
+      "area": "Python dependency download",
+      "result": "official wheel download timed out",
+      "resolution": "HTTPS mirror install succeeded"
+    },
+    {
+      "area": "TLS harness",
+      "result": "curl_cffi CONNECT_TO list unsupported by adapter",
+      "resolution": "Used supported RESOLVE list with an available local TLS port; rerun passed"
+    }
+  ],
+  "pending": [
+    "final loaded-state screenshots and task branch source delivery"
+  ],
+  "third_party_account_login": "not_run",
+  "production_deployment": "not_run",
+  "cpr_runtime": {
+    "result": "passed",
+    "source": "real CPR executable + Python worker + PostgreSQL/Redis; synthetic HTTPS authentication and resource upstream",
+    "coverage": [
+      "SQLx startup applies all 50 migrations",
+      "custom proxy automatic login with TOTP",
+      "fixed JWKS RS256/issuer/audience/nonce verification",
+      "actual resource quota validation and account commit",
+      "AES ciphertext excludes plaintext login/TOTP",
+      "explicit rejected RT loads encrypted secret and reauthenticates",
+      "account secret presence projection",
+      "direct/custom proxy switch advances generation",
+      "wrong deployment key rejected at startup",
+      "correct key restart restores credentials",
+      "cross-account encrypted envelope rejected",
+      "restored account envelope restart succeeds"
+    ],
+    "fixture_boundaries": [
+      "worker TLS certificate and local DNS resolution supplied by private adapter",
+      "all account credentials synthetic",
+      "first fixture used CA certificate as leaf; separate leaf fixed TLS",
+      "first HTTP proxy dropped body; transfer corrected",
+      "first readiness URL was absent; actual TCP listener used with startup log"
+    ],
+    "pending": [],
+    "postgres_version": "18.7 (Debian 18.7-1.pgdg12+5)",
+    "redis_version": "8.10.3"
+  },
+  "bff_download": {
+    "passed": 22,
+    "checks": [
+      "real dashboard login",
+      "real BFF account list",
+      "cross-origin sensitive export rejected",
+      "missing-origin sensitive export rejected",
+      "sensitive download access_token",
+      "download response protection access_token",
+      "token text download access_token",
+      "sensitive download refresh_token",
+      "download response protection refresh_token",
+      "token text download refresh_token",
+      "sensitive download json",
+      "download response protection json",
+      "structured token download json",
+      "sensitive download sub2api",
+      "download response protection sub2api",
+      "structured token download sub2api",
+      "sensitive download codex",
+      "download response protection codex",
+      "structured token download codex",
+      "sensitive download cpa_zip",
+      "download response protection cpa_zip",
+      "CPA ZIP actual tokens"
+    ],
+    "api": "real NewAPI SQLite + CPR PostgreSQL",
+    "credentials": "synthetic",
+    "status": "passed",
+    "boundary": "Actual BFF API/CPR exports and 5 real browser paths verified"
+  },
+  "subscription_runtime": {
+    "result": "passed",
+    "engine": "Mihomo Meta 1.19.33",
+    "coverage": [
+      "real source create/download/approval",
+      "HTTP node engine startup and selected-route availability",
+      "automatic login with actual worker via selected subscription node",
+      "OIDC verification/resource eligibility/atomic account and encrypted credentials commit",
+      "persisted account/route proxy and generation correspondence",
+      "revoking original node by real source approval stops all credential/resource requests with zero fallback",
+      "restoring source approval then saved account direct-to-subscription switch advances generation to 3",
+      "disabling account after authorize response stops later password/token sends with zero increments"
+    ],
+    "upstream": "synthetic loopback HTTP/HTTPS/TOTP/JWKS",
+    "boundary": "Actual selected node and engine, source revocation, per-send account disable and saved-route switch verified; public nodes and inference load outside this run"
+  },
+  "bff_security": {
+    "passed": 15,
+    "checks": [
+      "real dashboard login",
+      "proxy creation rejects anonymous",
+      "proxy creation rejects cross-origin",
+      "proxy creation rejects absent-origin",
+      "actual BFF custom proxy creation",
+      "actual BFF starts owned OAuth",
+      "real dashboard login",
+      "same admin different session cannot read OAuth operation",
+      "same admin different session cannot cancel OAuth operation",
+      "owner session cancels actual OAuth",
+      "cancelled operation callback replay retains terminal state",
+      "second dashboard session logout",
+      "revoked session export rejected",
+      "sensitive export writes actual audit events",
+      "export audit includes only selected ids format and result"
+    ],
+    "source": "actual NewAPI/SQLite/CPR APIs",
+    "status": "passed"
+  },
+  "identity_reauthorization": {
+    "result": "passed",
+    "coverage": [
+      "actual managed JSON/Token reauthorization to another upstream identity",
+      "same local account retained",
+      "previous AES login credentials removed in same commit"
+    ],
+    "data": "synthetic identity and credentials"
+  },
+  "bff_mutations": {
+    "passed": 10,
+    "checks": [
+      "real dashboard login",
+      "actual BFF automatic login through CPR and AES commit",
+      "actual BFF credential import access_token",
+      "actual BFF credential import refresh_token",
+      "actual BFF credential import json",
+      "BFF saved account direct switch",
+      "BFF saved account custom proxy switch",
+      "BFF automatic reauthorization retains target account",
+      "BFF audits exclude login secret 8",
+      "BFF audits exclude login secret 9"
+    ],
+    "status": "passed",
+    "source": "real NewAPI session + CPR + TLS fixture"
+  },
+  "final_review": {
+    "result": "no new severe findings in inspected scope",
+    "scope": [
+      "worker per-send admission and process lifecycle",
+      "Store identity replacement and login secret cleanup",
+      "Provider OIDC/identity/client/relogin binding",
+      "Go BFF DTO/authorization/exports and selected-account correspondence"
+    ],
+    "method": "read-only independent source review",
+    "boundary": "review supplements actual runtime checks; target Codex/CPA client consumption and third-party account login remain not_run"
+  },
+  "bff_browser": {
+    "passed": 5,
+    "checks": [
+      "actual browser dashboard login",
+      "actual BFF independent authorization center",
+      "actual session receipt read",
+      "actual BFF credential download by UI",
+      "actual BFF mobile route"
+    ],
+    "source": "production NewAPI/SQLite/BFF + actual CPR + synthetic upstream",
+    "page_errors": []
+  }
+}

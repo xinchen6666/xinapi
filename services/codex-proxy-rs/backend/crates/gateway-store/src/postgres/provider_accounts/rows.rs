@@ -327,7 +327,7 @@ impl ProviderAccountStateUpdate {
     }
 }
 
-pub(crate) const ACCOUNT_SELECT: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
+pub(crate) const ACCOUNT_SELECT: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
             upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
             has_refresh_token, access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
             quota_access_state, quota_evidence, quota_access_observed_at, quota_reset_at,
@@ -338,7 +338,7 @@ pub(crate) const ACCOUNT_SELECT: &str = "select coalesce(proxy_enabled, true) as
        on outbound_proxy_id = location_proxy_id
      where id = $1";
 
-pub(crate) const ACCOUNT_SELECT_BY_IDS: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
+pub(crate) const ACCOUNT_SELECT_BY_IDS: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
             upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
             has_refresh_token, access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
             quota_access_state, quota_evidence, quota_access_observed_at, quota_reset_at,
@@ -350,7 +350,7 @@ pub(crate) const ACCOUNT_SELECT_BY_IDS: &str = "select coalesce(proxy_enabled, t
      where id = any($1::text[]) and provider_kind = $2
      order by id";
 
-pub(crate) const REFRESH_CANDIDATES_SELECT: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
+pub(crate) const REFRESH_CANDIDATES_SELECT: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
             upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
             has_refresh_token, access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
             quota_access_state, quota_evidence, quota_access_observed_at, quota_reset_at,
@@ -465,12 +465,55 @@ fn outbound_proxy_from_row(
 ) -> StoreResult<Option<gateway_core::account::OutboundProxy>> {
     use gateway_core::account::{ManagedEgressRequirement, OutboundProxy};
     let required: bool = get(row, "managed_egress_required")?;
+    let mode: String = get(row, "egress_mode")?;
+    let account_generation = u64::try_from(get::<i64>(row, "egress_generation")?)
+        .map_err(|source| invalid("invalid account egress generation").with_source(source))?;
     let account_id: String = get(row, "id")?;
     let proxy_id: Option<String> = get(row, "outbound_proxy_id")?;
     let url: Option<String> = get(row, "outbound_proxy_url")?;
     let enabled: bool = get(row, "outbound_proxy_enabled")?;
-    let generation = u64::try_from(get::<i64>(row, "outbound_proxy_route_generation")?)
+    let proxy_generation = u64::try_from(get::<i64>(row, "outbound_proxy_route_generation")?)
         .map_err(|source| invalid("invalid proxy route generation").with_source(source))?;
+    if mode == "direct" {
+        if required
+            || account_generation == 0
+            || proxy_id.is_some()
+            || url.as_deref() != Some("direct://")
+        {
+            return Ok(Some(OutboundProxy::blocked_managed(account_id)));
+        }
+        return Ok(Some(
+            OutboundProxy::direct()
+                .with_route_generation(account_generation)
+                .with_managed_requirement(ManagedEgressRequirement::Account {
+                    account_id,
+                    proxy_id: String::new(),
+                    generation: account_generation,
+                }),
+        ));
+    }
+    let generation = match mode.as_str() {
+        "custom_proxy" => {
+            if required
+                || account_generation == 0
+                || !enabled
+                || proxy_id.is_none()
+                || url.is_none()
+                || proxy_generation > 0
+            {
+                return Ok(Some(OutboundProxy::blocked_managed(account_id)));
+            }
+            account_generation
+        }
+        "subscription_node" => {
+            if !required || account_generation == 0 || account_generation != proxy_generation {
+                return Ok(Some(OutboundProxy::blocked_managed(account_id)));
+            }
+            account_generation
+        }
+        "inherit" => proxy_generation,
+        _ => return Err(invalid("unknown account egress mode")),
+    };
     if required && (!enabled || generation == 0 || proxy_id.is_none() || url.is_none()) {
         return Ok(Some(OutboundProxy::blocked_managed(account_id)));
     }
@@ -478,8 +521,11 @@ fn outbound_proxy_from_row(
         return Ok(None);
     };
     let proxy = match OutboundProxy::parse(&url) {
-        Ok(proxy) => proxy,
-        Err(_) if required => return Ok(Some(OutboundProxy::blocked_managed(account_id))),
+        Ok(proxy) if mode != "custom_proxy" || !proxy.is_direct() => proxy,
+        Ok(_) => return Ok(Some(OutboundProxy::blocked_managed(account_id))),
+        Err(_) if required || mode == "custom_proxy" => {
+            return Ok(Some(OutboundProxy::blocked_managed(account_id)));
+        }
         Err(source) => return Err(invalid("invalid outbound proxy").with_source(source)),
     };
     let limit = u32::try_from(get::<i64>(row, "outbound_proxy_max_websocket_connections")?)
@@ -487,10 +533,10 @@ fn outbound_proxy_from_row(
     let proxy = proxy
         .with_max_websocket_connections(limit)
         .with_route_generation(generation);
-    Ok(Some(if required {
+    Ok(Some(if required || mode == "custom_proxy" {
         proxy.with_managed_requirement(ManagedEgressRequirement::Account {
             account_id,
-            proxy_id: proxy_id.ok_or_else(|| invalid("managed proxy identifier is absent"))?,
+            proxy_id: proxy_id.ok_or_else(|| invalid("account proxy identifier is absent"))?,
             generation,
         })
     } else {

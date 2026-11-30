@@ -8,7 +8,10 @@ use axum::{
     response::IntoResponse,
     routing::{get, post},
 };
-use gateway_admin::model::oauth_operations::{ImportManagedToken, StartOAuthOperation};
+use gateway_admin::model::{
+    account_authorization::LoginAccount,
+    oauth_operations::{ImportManagedToken, StartOAuthOperation},
+};
 use serde::{Deserialize, Serialize};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +31,7 @@ where
     Router::new()
         .route("/api/admin/oauth-operations", get(read::<S>))
         .route("/api/admin/oauth-operations/start", post(start::<S>))
+        .route("/api/admin/oauth-operations/login", post(login::<S>))
         .route(
             "/api/admin/oauth-operations/import-token",
             post(import_token::<S>),
@@ -91,6 +95,24 @@ where
             .map_err(error)?,
     )
 }
+async fn login<S>(
+    auth: AdminAuth,
+    State(state): State<S>,
+    AdminJson(command): AdminJson<LoginAccount>,
+) -> Result<impl IntoResponse, AdminError>
+where
+    S: crate::auth::SessionState + Send + Sync,
+{
+    response(
+        state
+            .admin_services()
+            .credentials()
+            .login_account(command, &auth.context().mutation_context())
+            .await
+            .map_err(error)?,
+    )
+}
+
 async fn import_token<S>(
     auth: AdminAuth,
     State(state): State<S>,
