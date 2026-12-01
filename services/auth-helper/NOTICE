@@ -1,0 +1,49 @@
+xinapi authentication helper
+
+Sources:
+- https://github.com/yang0/chatgpt2api-dsh, scripts/auth-worker.py, MIT
+- https://github.com/basketikun/chatgpt2api, utils/pkce.py and utils/sentinel.py,
+  as referenced by chatgpt2api-dsh's backend source version, MIT
+
+Adaptation: stdin/stdout single-request contract; explicit account egress;
+certificate validation; fixed authentication hosts; OAuth state and callback
+validation; bounded protocol steps; safe error codes; token-only result data;
+client identity metadata for the caller's verification and persistence.
+
+The worker obtains material from the fixed TLS token endpoint. CPR owns token
+identity verification, account admission, encrypted persistence, client-specific
+refresh selection, and credential export. The worker makes no claim that a
+Platform OAuth token supports the Codex resource API. Real upstream account
+login remains a separately reported validation step.
+
+Run: python3 auth_worker.py, read one UTF-8 JSON object from stdin until EOF.
+CPR invokes --admission for per-request egress validation: the initial JSON is
+newline-delimited, then each outgoing request emits an admission event with
+only a stage on stdout and waits for {"allowed":true} on stdin. Any refusal,
+closed pipe, invalid acknowledgement or parent timeout stops further sends.
+The final line retains the success/error contract below. The parent rechecks
+the frozen account/operation and route generation for each admission and
+owns cancellation, bounded output, termination and process reaping.
+Input action: login or refresh. Input egress_mode: direct, subscription_node,
+or custom_proxy. Proxied modes require proxy_url. Login input fields: email,
+password, totp_secret (optional). Refresh input: refresh_token and optional oauth_client_id. The worker accepts
+only two fixed OAuth profiles: Platform app_2SKx67EdpoN0G6j64rFvigXD and Codex
+app_EMoamEEZ73f0CkXaXp7hrann. Omitted identity retains the reference Platform
+profile. Codex uses /oauth/authorize, /oauth/token, URL-encoded token requests,
+and its fixed localhost callback. These public parameters were checked against
+openai/codex rust-v0.152.0 codex-rs/login/src/server.rs and the existing CPR
+credential/token_client.rs contract. Secret-submission behavior still follows
+the third-party reference and needs actual holder login verification for each
+profile. Arbitrary client IDs and callback destinations are excluded.
+The caller must close
+stdin, bound output and enforce the worker's lifetime and account concurrency.
+
+Success: ok=true, access_token, optional refresh_token/id_token/expires_in,
+oauth_client_id, oauth_scope, token_endpoint, and id_token_nonce for new login.
+CPR must validate any ID token against the actual issuer, client and nonce
+before treating its claims as identity facts. Passwords and TOTP secrets stay
+in the caller's protected storage and are excluded from results.
+Failure: ok=false, error (safe machine code), stage, optional upstream_status.
+manual_verification_required identifies an account requiring holder action.
+refresh_token_rejected means an explicit invalid refresh grant; network errors
+keep their separate upstream_network_error classification.

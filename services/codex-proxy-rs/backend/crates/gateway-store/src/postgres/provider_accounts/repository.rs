@@ -107,7 +107,7 @@ impl PgProviderAccountRepository {
         omissions: Option<&gateway_core::account::AccountCatalogOmissions>,
     ) -> StoreResult<Vec<ProviderAccountSummary>> {
         let mut query = sqlx::QueryBuilder::<Postgres>::new(
-            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
+            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
                     upstream_account_id, plan_type, authentication_kind, credential_revision, has_refresh_token,
                     access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
                     credential_observed_at, quota_access_state, quota_evidence,
@@ -205,7 +205,7 @@ impl ProviderAccountRepository for PgProviderAccountRepository {
             return Err(invalid("plugin account page limit must be positive"));
         }
         let rows = sqlx::query(
-            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
+            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
                     upstream_account_id, plan_type, authentication_kind, credential_revision, has_refresh_token,
                     access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
                     credential_observed_at, quota_access_state, quota_evidence,
@@ -246,12 +246,12 @@ impl ProviderAccountRepository for PgProviderAccountRepository {
             .await
             .map_err(|source| postgres_unavailable("begin provider account insert", source))?;
         let proxy_id = match account.outbound_proxy.as_ref() {
-            Some(proxy) => Some(
+            Some(proxy) if !proxy.is_direct() => Some(
                 super::super::proxies::ensure_proxy_for_url(&mut transaction, proxy, None)
                     .await?
                     .0,
             ),
-            None => None,
+            _ => None,
         };
         sqlx::query(
             "insert into provider_accounts (
@@ -259,10 +259,10 @@ impl ProviderAccountRepository for PgProviderAccountRepository {
                upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
                has_refresh_token, access_token_expires_at, next_refresh_at, enabled,
                concurrency_limit, weight, model_access_json, credential_state, provider_quota_json,
-               credential_observed_at, quota_access_observed_at, quota_observed_at, created_at, updated_at
+               credential_observed_at, quota_access_observed_at, quota_observed_at, created_at, updated_at, egress_mode, egress_generation
              ) values (
                $18, $19, $1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $12, $13,
-               $14, $15, coalesce($20, '{\"mode\":\"all\",\"models\":[]}'::jsonb), $16, null, $17, null, null, now(), greatest(now(), $17)
+               $14, $15, coalesce($20, '{\"mode\":\"all\",\"models\":[]}'::jsonb), $16, null, $17, null, null, now(), greatest(now(), $17), case when $18='direct://' then 'direct' else 'inherit' end, case when $18='direct://' then 1 else 0 end
              )",
         )
         .bind(account.id)
@@ -799,14 +799,14 @@ pub(crate) async fn upsert_provider_account_in_transaction(
     account.validate()?;
     let credential_state = account.credential_state;
     let proxy_id = match account.outbound_proxy.as_ref() {
-        Some(proxy) => Some(
+        Some(proxy) if !proxy.is_direct() => Some(
             super::super::proxies::ensure_proxy_for_url(transaction, proxy, None)
                 .await?
                 .0,
         ),
-        None => None,
+        _ => None,
     };
-    if let Some(proxy_id) = &proxy_id {
+    if account.outbound_proxy.is_some() {
         // 导入可能命中上游身份的既有账号，绑定保护使用实际持久归属
         let existing: Option<String> = sqlx::query_scalar(
             "select id from provider_accounts where provider_kind=$1 and upstream_user_id=$2 and coalesce(upstream_account_id,'')=coalesce($3,'')")
@@ -814,12 +814,12 @@ pub(crate) async fn upsert_provider_account_in_transaction(
             .fetch_optional(&mut **transaction).await
             .map_err(|source| postgres_unavailable("resolve imported account binding owner",source))?;
         let owner = existing.unwrap_or_else(|| account.id.clone());
-        super::super::managed_routes::guard_account_binding(
-            transaction,
-            &[owner],
-            &gateway_admin::model::proxies::AccountProxySelection::Saved(proxy_id.clone()),
-        )
-        .await?;
+        let selection = match &proxy_id {
+            Some(id) => gateway_admin::model::proxies::AccountProxySelection::Saved(id.clone()),
+            None => gateway_admin::model::proxies::AccountProxySelection::Direct,
+        };
+        super::super::managed_routes::guard_account_binding(transaction, &[owner], &selection)
+            .await?;
     }
     let imported = sqlx::query_as::<_, (String, i64)>(
         "insert into provider_accounts (
@@ -827,10 +827,10 @@ pub(crate) async fn upsert_provider_account_in_transaction(
            upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
            has_refresh_token, access_token_expires_at, next_refresh_at, enabled,
            concurrency_limit, weight, model_access_json, credential_state, provider_quota_json,
-           credential_observed_at, quota_access_observed_at, quota_observed_at, created_at, updated_at
+           credential_observed_at, quota_access_observed_at, quota_observed_at, created_at, updated_at, egress_mode, egress_generation
          ) values (
            $18, $19, $1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $12, $13,
-           $14, $15, coalesce($20, '{\"mode\":\"all\",\"models\":[]}'::jsonb), $16, null, $17, null, null, now(), greatest(now(), $17)
+           $14, $15, coalesce($20, '{\"mode\":\"all\",\"models\":[]}'::jsonb), $16, null, $17, null, null, now(), greatest(now(), $17), case when $18='direct://' then 'direct' else 'inherit' end, case when $18='direct://' then 1 else 0 end
          )
          on conflict (
            provider_kind,
@@ -844,7 +844,19 @@ pub(crate) async fn upsert_provider_account_in_transaction(
            authentication_kind = excluded.authentication_kind,
            provider_credentials_json = excluded.provider_credentials_json,
            outbound_proxy_url = coalesce(excluded.outbound_proxy_url, provider_accounts.outbound_proxy_url),
-           outbound_proxy_id = coalesce(excluded.outbound_proxy_id, provider_accounts.outbound_proxy_id),
+           outbound_proxy_id = case when excluded.outbound_proxy_url is not null then excluded.outbound_proxy_id else provider_accounts.outbound_proxy_id end,
+           egress_mode = case
+             when excluded.outbound_proxy_url is null then provider_accounts.egress_mode
+             when excluded.outbound_proxy_url='direct://' then 'direct'
+             when coalesce((select route_generation from outbound_proxies where id=excluded.outbound_proxy_id),0)>0 then 'subscription_node'
+             when provider_accounts.egress_mode='inherit' and not provider_accounts.managed_egress_required then 'inherit'
+             else 'custom_proxy' end,
+           egress_generation = case
+             when excluded.outbound_proxy_url is null then provider_accounts.egress_generation
+             when coalesce((select route_generation from outbound_proxies where id=excluded.outbound_proxy_id),0)>0 then (select route_generation from outbound_proxies where id=excluded.outbound_proxy_id)
+             when excluded.outbound_proxy_url='direct://' or provider_accounts.egress_mode<>'inherit' or provider_accounts.managed_egress_required then greatest(provider_accounts.egress_generation,coalesce((select generation from managed_routes where account_id=provider_accounts.id),0))+1
+             else provider_accounts.egress_generation end,
+           managed_egress_required = case when excluded.outbound_proxy_url is null then provider_accounts.managed_egress_required else coalesce((select route_generation from outbound_proxies where id=excluded.outbound_proxy_id),0)>0 end,
            credential_revision = provider_accounts.credential_revision + 1,
            has_refresh_token = excluded.has_refresh_token,
            access_token_expires_at = excluded.access_token_expires_at,
@@ -1029,6 +1041,9 @@ pub(crate) async fn update_provider_accounts_scheduling_in_transaction(
              ),
              outbound_proxy_url = case when $5 then $6 else outbound_proxy_url end,
              outbound_proxy_id = case when $5 then $7 else outbound_proxy_id end,
+             egress_mode = case when $5 and $10=0 then case when $6='direct://' then 'direct' else 'custom_proxy' end else egress_mode end,
+             egress_generation = case when $5 and $10=0 then greatest(egress_generation,coalesce((select generation from managed_routes where account_id=provider_accounts.id),0))+1 else egress_generation end,
+             managed_egress_required = case when $5 and $10=0 then false else managed_egress_required end,
              model_access_json = coalesce($8, model_access_json)
          where id = any($1::text[])
          returning id",
@@ -1042,6 +1057,7 @@ pub(crate) async fn update_provider_accounts_scheduling_in_transaction(
     .bind(proxy_id)
     .bind(model_access.map(sqlx::types::Json))
     .bind(concurrency_limit.is_some())
+    .bind(to_i64(proxy.as_ref().map_or(0, gateway_core::account::OutboundProxy::route_generation))?)
     .fetch_all(&mut **transaction)
     .await
     .map_err(|source| postgres_unavailable("set provider accounts state in admin transaction", source))?
@@ -1323,7 +1339,7 @@ impl PgProviderAccountRepository {
             .map(AccountGroupId::as_str)
             .collect::<Vec<_>>();
         let rows = sqlx::query(
-            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
+            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
                     upstream_account_id, plan_type, authentication_kind, credential_revision, has_refresh_token,
                     access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
                     credential_observed_at, quota_access_state, quota_evidence,

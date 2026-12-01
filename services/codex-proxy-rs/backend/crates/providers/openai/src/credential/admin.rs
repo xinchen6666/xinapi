@@ -139,6 +139,8 @@ struct ParsedOAuthAuthentication {
     access_token: Option<String>,
     refresh_token: Option<String>,
     id_token: Option<String>,
+    oauth_client_id: Option<String>,
+    oauth_scope: Option<String>,
 }
 
 impl fmt::Debug for ParsedOAuthAuthentication {
@@ -269,6 +271,8 @@ struct CodexCprOAuthExportAccount {
     access_token: String,
     refresh_token: Option<String>,
     id_token: Option<String>,
+    oauth_client_id: Option<String>,
+    oauth_scope: Option<String>,
     access_token_expires_at: Option<String>,
 }
 
@@ -696,6 +700,8 @@ impl CodexCredentialAdmin {
                         access_token: data.access_token,
                         refresh_token: data.refresh_token,
                         id_token: data.id_token,
+                        oauth_client_id: data.oauth_client_id,
+                        oauth_scope: data.oauth_scope,
                         access_token_expires_at: account
                             .access_token_expires_at()
                             .map(DateTime::<Utc>::from)
@@ -846,7 +852,7 @@ impl CodexCredentialAdminService {
     /// 官方 RT exchange；结果由 App 在同一 revision/audit 事务中提交
     pub async fn manual_refresh(
         &self,
-        current: LoadedCredential,
+        mut current: LoadedCredential,
     ) -> Result<PreparedCodexCredentialRotation, CodexCredentialAdminError> {
         let account_id = current.account.id().clone();
         let expected_revision = current.account.revision();
@@ -902,9 +908,10 @@ impl CodexCredentialAdminService {
         .map_err(|_| CodexCredentialAdminError::RefreshUnavailable)?;
         let tokens = self
             .refresher
-            .refresh_with_proxy(
+            .refresh_account(
+                &current.account,
                 refresh_token.expose_secret(),
-                current.account.outbound_proxy(),
+                runtime.oauth_client_id.as_deref(),
             )
             .await;
         let tokens = match tokens {
@@ -920,6 +927,12 @@ impl CodexCredentialAdminService {
                 return Err(map_refresh_failure(error));
             }
         };
+        let super::token_client::AccountTokenRefresh {
+            tokens,
+            oauth_client_id,
+            oauth_scope,
+            reauthenticated,
+        } = tokens;
         let access_token_expires_at = match tokens.access_token.as_deref() {
             Some(access_token) => parse_access_token_expiration(access_token),
             None => current
@@ -932,14 +945,20 @@ impl CodexCredentialAdminService {
                 .access_token
                 .map(SecretString::from)
                 .unwrap_or_else(|| oauth.access_token.clone()),
-            refresh_token: tokens
-                .refresh_token
-                .map(SecretString::from)
-                .or_else(|| oauth.refresh_token.clone()),
-            id_token: tokens
-                .id_token
-                .map(SecretString::from)
-                .or_else(|| oauth.id_token.clone()),
+            refresh_token: tokens.refresh_token.map(SecretString::from).or_else(|| {
+                if reauthenticated {
+                    None
+                } else {
+                    oauth.refresh_token.clone()
+                }
+            }),
+            id_token: tokens.id_token.map(SecretString::from).or_else(|| {
+                if reauthenticated {
+                    None
+                } else {
+                    oauth.id_token.clone()
+                }
+            }),
         };
         Self::record_recovery_log(
             CodexOAuthRecoveryOperation::ManualRefresh,
@@ -949,6 +968,12 @@ impl CodexCredentialAdminService {
         // 正常预刷新由 worker 读取当时的 runtime policy 动态判断；这里仅清除
         // 之前瞬态失败留下的 retry-not-before
         let next_refresh_at = None;
+        current.credential = CodexCredentialCodec::with_oauth_context(
+            &current.credential,
+            oauth_client_id,
+            oauth_scope,
+        )
+        .map_err(|_| CodexCredentialAdminError::InvalidCredential)?;
         let mut prepared = CodexCredentialAdmin.prepare_oauth_rotation(
             current,
             secret,
@@ -973,6 +998,34 @@ impl CodexCredentialAdminService {
         payload: Value,
         default_proxy: Option<&gateway_core::account::OutboundProxy>,
     ) -> Result<PreparedCodexAccountImport, CodexCredentialAdminError> {
+        self.prepare_import_document(payload, default_proxy, None)
+            .await
+    }
+
+    /// 单次授权收据仅准备一个账号，出口与账号编号由 Admin 固定
+    pub(crate) async fn prepare_managed_import_document(
+        &self,
+        payload: Value,
+        proxy: &gateway_core::account::OutboundProxy,
+        account_id: &ProviderAccountId,
+        name: &str,
+    ) -> Result<NewProviderAccount, CodexCredentialAdminError> {
+        let prepared = self
+            .prepare_import_document(payload, Some(proxy), Some((account_id, name)))
+            .await?;
+        prepared
+            .into_accounts()
+            .into_iter()
+            .next()
+            .ok_or(CodexCredentialAdminError::InvalidInput)
+    }
+
+    async fn prepare_import_document(
+        &self,
+        payload: Value,
+        default_proxy: Option<&gateway_core::account::OutboundProxy>,
+        planned: Option<(&ProviderAccountId, &str)>,
+    ) -> Result<PreparedCodexAccountImport, CodexCredentialAdminError> {
         if serde_json::to_vec(&payload)
             .map_err(|_| CodexCredentialAdminError::InvalidInput)?
             .len()
@@ -980,19 +1033,28 @@ impl CodexCredentialAdminService {
         {
             return Err(CodexCredentialAdminError::InvalidInput);
         }
-        let candidates = parse_import_document(&payload, default_proxy)?;
+        if planned.is_some() && import_account_values(import_document_payload(&payload))?.len() != 1
+        {
+            return Err(CodexCredentialAdminError::InvalidInput);
+        }
+        let candidates = parse_import_document(&payload, default_proxy, planned.is_some())?;
         if candidates.is_empty() || candidates.len() > MAX_BATCH {
             return Err(CodexCredentialAdminError::InvalidInput);
         }
         let mut accounts = Vec::with_capacity(candidates.len());
         for candidate in candidates {
-            let account_id = format!("acct_{}", uuid::Uuid::now_v7().simple());
+            let account_id = if let Some((account_id, _)) = planned {
+                account_id.to_string()
+            } else {
+                format!("acct_{}", uuid::Uuid::now_v7().simple())
+            };
             let authentication = match candidate.authentication {
                 ParsedCodexAuthentication::ApiKey(data) => {
                     let mut prepared = CodexCredentialAdmin.prepare_api_key(
                         account_id,
-                        candidate
-                            .name
+                        planned
+                            .map(|(_, name)| name.to_owned())
+                            .or(candidate.name)
                             .unwrap_or_else(|| "OpenAI API Key".to_owned()),
                         data,
                     )?;
@@ -1007,12 +1069,13 @@ impl CodexCredentialAdminService {
             };
             let typed_account_id = ProviderAccountId::new(account_id.clone())
                 .map_err(|_| CodexCredentialAdminError::InvalidInput)?;
-            let (mut secret, mut access_token_expires_at) = self
-                .resolve_import_tokens(
+            let (mut secret, mut access_token_expires_at, resolved_client_id, resolved_scope) =
+                self.resolve_import_tokens(
                     &typed_account_id,
                     authentication.access_token.clone(),
                     authentication.refresh_token.clone(),
                     authentication.id_token.clone(),
+                    authentication.oauth_client_id.as_deref(),
                     candidate.outbound_proxy.as_ref(),
                 )
                 .await?;
@@ -1036,8 +1099,11 @@ impl CodexCredentialAdminService {
                 };
                 access_token_expires_at = None;
                 metadata
+            } else if planned.is_some() {
+                parse_chatgpt_jwt_claims(secret.access_token.expose_secret())
+                    .map_err(|_| CodexCredentialAdminError::InvalidCredential)?
             } else {
-                // 普通 OAuth 仍按 ID token、access token 的顺序投影，不调用 whoami
+                // 普通导入保留既有资料投影；托管入口仅使用实际上游访问令牌的身份
                 let id_metadata = secret
                     .id_token
                     .as_ref()
@@ -1045,12 +1111,24 @@ impl CodexCredentialAdminService {
                     .unwrap_or_default();
                 id_metadata.with_access_token_fallback(&secret.access_token)
             };
-            let prepared =
+            if planned.is_some()
+                && (metadata
+                    .chatgpt_user_id
+                    .as_deref()
+                    .is_none_or(|value| value.trim().is_empty())
+                    || metadata
+                        .chatgpt_account_id
+                        .as_deref()
+                        .is_none_or(|value| value.trim().is_empty()))
+            {
+                return Err(CodexCredentialAdminError::InvalidCredential);
+            }
+            let mut prepared =
                 CodexCredentialAdmin.prepare_unresolved_oauth(UnresolvedCodexOAuthCredential {
                     account_id,
-                    name: candidate
-                        .name
-                        .clone()
+                    name: planned
+                        .map(|(_, name)| name.to_owned())
+                        .or_else(|| candidate.name.clone())
                         .or_else(|| candidate.email.clone())
                         .or_else(|| metadata.email.clone())
                         .filter(|name| !name.trim().is_empty())
@@ -1062,6 +1140,12 @@ impl CodexCredentialAdminService {
                     next_refresh_at: None,
                     enabled: true,
                 })?;
+            prepared.credential = CodexCredentialCodec::with_oauth_context(
+                &prepared.credential,
+                resolved_client_id.or(authentication.oauth_client_id),
+                resolved_scope.or(authentication.oauth_scope),
+            )
+            .map_err(|_| CodexCredentialAdminError::InvalidCredential)?;
             accounts.push(NewProviderAccount {
                 model_access: candidate.model_access,
                 account: prepared
@@ -1073,15 +1157,84 @@ impl CodexCredentialAdminService {
         Ok(PreparedCodexAccountImport { accounts })
     }
 
+    /// 托管单 Token 入口复用身份解析，敏感材料仅随内存准备对象流转
+    pub(crate) async fn prepare_managed_access_token(
+        &self,
+        account_id: String,
+        name: String,
+        access_token: String,
+        proxy: &gateway_core::account::OutboundProxy,
+    ) -> Result<NewProviderAccount, CodexCredentialAdminError> {
+        let mut expires_at = parse_access_token_expiration(&access_token);
+        if expires_at.is_some_and(|expiry| expiry <= Utc::now()) {
+            return Err(CodexCredentialAdminError::InvalidCredential);
+        }
+        let metadata = if access_token.starts_with("at-") {
+            expires_at = None;
+            self.personal_access_token_client
+                .as_ref()
+                .ok_or(PersonalAccessTokenError::Unavailable)?
+                .personal_access_token_metadata(&access_token, Some(proxy))
+                .await?
+        } else {
+            parse_chatgpt_jwt_claims(&access_token)
+                .map_err(|_| CodexCredentialAdminError::InvalidCredential)?
+        };
+        if metadata
+            .chatgpt_user_id
+            .as_deref()
+            .is_none_or(str::is_empty)
+            || metadata
+                .chatgpt_account_id
+                .as_deref()
+                .is_none_or(str::is_empty)
+        {
+            return Err(CodexCredentialAdminError::InvalidCredential);
+        }
+        let prepared =
+            CodexCredentialAdmin.prepare_unresolved_oauth(UnresolvedCodexOAuthCredential {
+                account_id,
+                name,
+                installation_id: uuid::Uuid::new_v4().to_string(),
+                secret: CodexOAuthSecret {
+                    access_token: SecretString::from(access_token),
+                    refresh_token: None,
+                    id_token: None,
+                },
+                metadata,
+                access_token_expires_at: expires_at,
+                next_refresh_at: None,
+                enabled: true,
+            })?;
+        Ok(NewProviderAccount {
+            account: prepared.account.with_outbound_proxy(Some(proxy.clone())),
+            ..prepared
+        })
+    }
+
     async fn resolve_import_tokens(
         &self,
         account_id: &ProviderAccountId,
         access_token: Option<String>,
         refresh_token: Option<String>,
         id_token: Option<String>,
+        oauth_client_id: Option<&str>,
         proxy: Option<&gateway_core::account::OutboundProxy>,
-    ) -> Result<(CodexOAuthSecret, Option<DateTime<Utc>>), CodexCredentialAdminError> {
+    ) -> Result<
+        (
+            CodexOAuthSecret,
+            Option<DateTime<Utc>>,
+            Option<String>,
+            Option<String>,
+        ),
+        CodexCredentialAdminError,
+    > {
         let id_token = id_token.map(SecretString::from);
+        let access_token = access_token.filter(|token| {
+            refresh_token.is_none()
+                || parse_access_token_expiration(token)
+                    .is_none_or(|expires_at| expires_at > Utc::now())
+        });
         if let Some(access_token) = access_token {
             let access_token_expires_at = parse_access_token_expiration(&access_token);
             // 已知过期且无法刷新的 AT 不能产生可用账号
@@ -1102,14 +1255,22 @@ impl CodexCredentialAdminService {
                 Some(account_id.as_str()),
                 &secret,
             );
-            return Ok((secret, access_token_expires_at));
+            return Ok((
+                secret,
+                access_token_expires_at,
+                oauth_client_id.map(str::to_owned),
+                None,
+            ));
         }
         let refresh_token = refresh_token.ok_or(CodexCredentialAdminError::InvalidCredential)?;
         let tokens = self
             .refresher
-            .refresh_with_proxy(&refresh_token, proxy)
+            .refresh_with_context(&refresh_token, oauth_client_id, proxy)
             .await
             .map_err(map_refresh_failure)?;
+        let resolved_client_id = tokens.oauth_client_id;
+        let resolved_scope = tokens.oauth_scope;
+        let tokens = tokens.tokens;
         let access_token = tokens
             .access_token
             .ok_or(CodexCredentialAdminError::InvalidCredential)?;
@@ -1128,7 +1289,12 @@ impl CodexCredentialAdminService {
             Some(account_id.as_str()),
             &secret,
         );
-        Ok((secret, access_token_expires_at))
+        Ok((
+            secret,
+            access_token_expires_at,
+            resolved_client_id,
+            resolved_scope,
+        ))
     }
 
     fn record_recovery_log(
@@ -1196,21 +1362,28 @@ fn map_refresh_failure(error: RefreshFailure) -> CodexCredentialAdminError {
     }
 }
 
+fn import_document_payload(payload: &Value) -> &Value {
+    payload
+        .get("data")
+        .filter(|data| data.is_object() || data.is_array())
+        .unwrap_or(payload)
+}
+
 fn parse_import_document(
     payload: &Value,
     default_proxy: Option<&gateway_core::account::OutboundProxy>,
+    prefer_default_proxy: bool,
 ) -> Result<Vec<ParsedCodexImportAccount>, CodexCredentialAdminError> {
-    let payload = payload
-        .get("data")
-        .filter(|data| data.get("accounts").is_some())
-        .unwrap_or(payload);
+    let payload = import_document_payload(payload);
     let mut accounts = Vec::new();
     for value in import_account_values(payload)? {
         if !is_codex_import_candidate(value) {
             continue;
         }
         let mut account = parse_codex_import_account(value)?;
-        account.outbound_proxy = if ["outboundProxyUrl", "outbound_proxy_url", "proxy_key"]
+        account.outbound_proxy = if prefer_default_proxy {
+            default_proxy.cloned()
+        } else if ["outboundProxyUrl", "outbound_proxy_url", "proxy_key"]
             .iter()
             .any(|field| value.get(field).is_some())
         {
@@ -1342,6 +1515,8 @@ fn parse_oauth_import_tokens(
     let mut access_token = None;
     let mut refresh_token = None;
     let mut id_token = None;
+    let mut oauth_client_id = None;
+    let mut oauth_scope = None;
     let mut pending = vec![value];
     while let Some(current) = pending.pop() {
         match current {
@@ -1354,14 +1529,28 @@ fn parse_oauth_import_tokens(
                         | "personalAccessToken" => &mut access_token,
                         "refreshToken" | "refresh_token" => &mut refresh_token,
                         "idToken" | "id_token" => &mut id_token,
+                        "oauthClientId" | "oauth_client_id" | "clientId" | "client_id" => {
+                            &mut oauth_client_id
+                        }
+                        "oauthScope" | "oauth_scope" | "scope" => &mut oauth_scope,
                         _ => {
                             pending.push(value);
                             continue;
                         }
                     };
-                    if let Some(value) = value.as_str() {
-                        *token = Some(value.to_owned());
+                    if value.is_null() {
+                        continue;
                     }
+                    let value = value
+                        .as_str()
+                        .ok_or(CodexCredentialAdminError::InvalidCredential)?;
+                    if token
+                        .as_ref()
+                        .is_some_and(|existing: &String| existing != value)
+                    {
+                        return Err(CodexCredentialAdminError::InvalidCredential);
+                    }
+                    *token = Some(value.to_owned());
                 }
             }
             Value::Array(values) => pending.extend(values),
@@ -1375,6 +1564,8 @@ fn parse_oauth_import_tokens(
         access_token,
         refresh_token,
         id_token,
+        oauth_client_id,
+        oauth_scope,
     })
 }
 
@@ -1410,18 +1601,29 @@ fn first_string(value: &Value, keys: &[&str]) -> Option<String> {
 }
 
 fn is_api_key_import(value: &Value) -> bool {
+    let credentials = value.get("credentials").unwrap_or(value);
     value
         .get("authentication_kind")
         .or_else(|| value.get("type"))
         .and_then(Value::as_str)
         .is_some_and(|kind| matches!(kind, "api_key" | "apikey"))
+        || ["api_key", "apiKey", "OPENAI_API_KEY"].iter().any(|field| {
+            credentials
+                .get(field)
+                .is_some_and(|value| value.is_string())
+        })
 }
 
 fn parse_api_key_import(value: &Value) -> Result<ApiKeyCredentialData, CodexCredentialAdminError> {
     let credentials = value.get("credentials").unwrap_or(value);
     let external = value.get("type").and_then(Value::as_str) == Some("apikey");
-    let mut base_url = first_string(credentials, &["base_url"])
-        .or_else(|| external.then(|| "https://api.openai.com/v1".to_owned()))
+    let mut base_url = first_string(credentials, &["base_url", "baseUrl"])
+        .or_else(|| {
+            (!["base_url", "baseUrl"]
+                .iter()
+                .any(|field| credentials.get(field).is_some()))
+            .then(|| "https://api.openai.com/v1".to_owned())
+        })
         .ok_or(CodexCredentialAdminError::InvalidInput)?;
     if external {
         if crate::transport::parse_upstream_base_url(&base_url).is_none() {
@@ -1478,7 +1680,7 @@ fn parse_api_key_import(value: &Value) -> Result<ApiKeyCredentialData, CodexCred
             .transpose()
             .map_err(|_| CodexCredentialAdminError::InvalidInput)?
             .unwrap_or_default(),
-        api_key: first_string(credentials, &["api_key"])
+        api_key: first_string(credentials, &["api_key", "apiKey", "OPENAI_API_KEY"])
             .ok_or(CodexCredentialAdminError::InvalidCredential)?,
         transport: credentials
             .get("transport")

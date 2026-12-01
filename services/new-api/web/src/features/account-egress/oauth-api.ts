@@ -80,13 +80,18 @@ export async function getAccountOAuthReceipt(
 }
 
 export async function startAccountOAuth(
-  input: AccountOAuthStart
+  input: AccountOAuthStart,
+  sessionId?: string
 ): Promise<AccountOAuthStarted> {
   try {
     const response = await api.post<Response<AccountOAuthStarted>>(
       operationsPath,
       input,
-      { singleUseAuthorization: true, skipBusinessError: true }
+      {
+        singleUseAuthorization: true,
+        expectedDashboardSession: sessionId,
+        skipBusinessError: true,
+      }
     )
     return requireServerSuccess(response.data).data
   } catch (error) {
@@ -107,6 +112,27 @@ export async function completeAccountOAuth(
     return requireServerSuccess(response.data).data
   } catch (error) {
     throw new AccountOAuthError(error)
+  }
+}
+
+export async function importAccountToken(input: {
+  provider: 'openai'
+  name: string
+  source_id: string
+  node_id: string
+  access_token: string
+}): Promise<AccountOAuthReceipt> {
+  try {
+    const response = await api.post<Response<AccountOAuthReceipt>>(
+      '/api/account-egress/token-import',
+      input,
+      { singleUseAuthorization: true, skipBusinessError: true }
+    )
+    return requireServerSuccess(response.data).data
+  } catch (error) {
+    throw new AccountOAuthError(error)
+  } finally {
+    input.access_token = ''
   }
 }
 

@@ -54,7 +54,6 @@ import {
   type RouteReceipt,
 } from './console-api'
 import { EnginePanel } from './engine-panel'
-import type { AccountOAuthTarget } from './oauth-types'
 import { RouteNodeFields } from './route-node-fields'
 
 type RouteCommand =
@@ -68,8 +67,6 @@ type RoutePanelProps = {
   route: UseQueryResult<ManagedRoute | null>
   mutationKey: readonly unknown[]
   canManage: boolean
-  canAuthorize: boolean
-  onReauthorize: (target: AccountOAuthTarget) => void
 }
 
 export function ManagedRoutePanel(props: RoutePanelProps) {
@@ -206,17 +203,6 @@ export function ManagedRoutePanel(props: RoutePanelProps) {
     !!route?.proxy_id &&
     route.proxy_id === route.account_proxy_id &&
     route.proxy_id === props.account.outboundProxyId
-  const provider = props.account.provider
-  const canReauthorize =
-    props.canAuthorize &&
-    props.account.enabled &&
-    nodeAvailable === true &&
-    bound &&
-    ownedProxy &&
-    route?.proxy_enabled === true &&
-    !activeId &&
-    !unknownId &&
-    (provider === 'openai' || provider === 'xai')
   const ownPrepare = prepared?.id === operationId ? prepared : null
   const versionChanged =
     !!ownPrepare &&
@@ -398,22 +384,6 @@ export function ManagedRoutePanel(props: RoutePanelProps) {
               node={route.current}
               observation={route.observation}
             />
-          )}
-          {canReauthorize && (provider === 'openai' || provider === 'xai') && (
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={busy || !freshRoute}
-              onClick={() =>
-                props.onReauthorize({
-                  account_id: props.account.id,
-                  name: props.account.name,
-                  provider,
-                })
-              }
-            >
-              {t('Reauthorize account')}
-            </Button>
           )}
         </>
       )}

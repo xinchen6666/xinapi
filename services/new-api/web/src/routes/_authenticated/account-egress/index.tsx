@@ -33,7 +33,7 @@ export const Route = createFileRoute('/_authenticated/account-egress/')({
   validateSearch: z.object({
     section: egressSectionSchema.optional().catch(undefined),
   }),
-  beforeLoad: () => {
+  beforeLoad: ({ search }) => {
     const user = useAuthStore.getState().auth.user
     if (
       !user ||
@@ -45,6 +45,22 @@ export const Route = createFileRoute('/_authenticated/account-egress/')({
       )
     ) {
       throw redirect({ to: '/403' })
+    }
+    if (search.section === 'oauth') {
+      if (
+        hasPermission(
+          user,
+          ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
+          ADMIN_PERMISSION_ACTIONS.AUTHORIZE
+        )
+      ) {
+        throw redirect({ to: '/account-authorization', replace: true })
+      }
+      throw redirect({
+        to: '/account-egress',
+        search: { section: 'accounts' },
+        replace: true,
+      })
     }
   },
   component: AccountEgressRoute,

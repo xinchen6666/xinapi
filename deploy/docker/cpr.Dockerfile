@@ -53,12 +53,12 @@ FROM ${IMAGE_REGISTRY}/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4
 
 ENV TZ=UTC
 
-# 运行时基础只从 Debian 官方源补 libpq（pg_dump 的动态依赖；ABI 兼容，无需引入第三方
-# APT 源）。pg_dump/pg_restore 二进制由 pg-client stage COPY，构建期不依赖运行时安装。
+# 运行时从 Debian 官方源补充 libpq 与 Python，OAuth 依赖安装到独立虚拟环境
+# pg_dump/pg_restore 二进制由 pg-client stage COPY，运行时直接使用
 # 更新基础镜像已有的系统包，使固定 digest 的镜像也能获取 Debian 安全更新。
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl tzdata libpq5 \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl tzdata libpq5 python3 python3-venv \
     && install -d /usr/lib/postgresql/18/bin \
     && ln -snf "/usr/share/zoneinfo/${TZ}" /etc/localtime \
     && printf '%s\n' "${TZ}" > /etc/timezone \
@@ -67,6 +67,15 @@ RUN apt-get update \
     && install -d -o cpr -g cpr \
         /app/bin /app/deploy /app/.runtime/data /app/.runtime/logs /app/web \
     && rm -rf /var/lib/apt/lists/*
+
+COPY auth-helper/requirements.txt /app/auth-helper/requirements.txt
+RUN python3 -m venv /app/auth-helper-env \
+    && /app/auth-helper-env/bin/pip install --no-cache-dir -r /app/auth-helper/requirements.txt
+COPY auth-helper/ /app/auth-helper/
+COPY auth-helper/LICENSE auth-helper/NOTICE /licenses/auth-helper/
+ENV CPR_AUTH_WORKER_PYTHON=/app/auth-helper-env/bin/python3 \
+    CPR_AUTH_WORKER_SCRIPT=/app/auth-helper/auth_worker.py \
+    PYTHONDONTWRITEBYTECODE=1
 
 COPY --from=pg-client /usr/lib/postgresql/18/bin/pg_dump /usr/lib/postgresql/18/bin/pg_dump
 COPY --from=pg-client /usr/lib/postgresql/18/bin/pg_restore /usr/lib/postgresql/18/bin/pg_restore

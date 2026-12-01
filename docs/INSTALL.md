@@ -64,7 +64,9 @@ python3 -B tools/start_compose.py --timeout 180
    ```
 
    New API 从只读挂载重新读取私有 Key；页面重试即可核对导入结果。已有目标文件时保留它。浏览器只使用 New API 登录会话。
-3. 在「账号与出口 → 来源与节点」创建来源，刷新并审阅差异，明确批准节点。对所选节点执行「验证连接」，再从「账号授权」选择该节点开始 OAuth；在同一 New API 登录会话提交回调并读取完成回执。浏览器第三方登录的网络与 CPR 服务端出口分别确认。
+3. 从左侧「账号授权中心」接入上游账号。先选择本次服务器出口：直连使用服务器自身网络；订阅节点从「账号与出口 → 来源与节点」创建来源、批准节点后选择；自定义代理可选已保存项或在授权表单创建。接入方式包括 **官方登录**、**自动登录**、**Token／JSON 导入**。官方登录在新窗口完成，随后在原 New API 会话提交含 code/state 的完整 localhost 回调地址；地址栏可在 localhost 连接提示页复制，关闭弹窗后可重新读取有效链接。自动登录提交邮箱、密码和可选 TOTP 种子；浏览器提交后清空，CPR 验证上游身份与资源可用性后使用 AES-256-GCM 加密托管，RT 明确失效时按账号当前出口续登。需要官方交互验证时，使用官方登录完成授权。Token 方式支持 AT、RT 和 JSON，服务器经所选出口验证后保存。已有账号可从账号菜单重新授权或换出口，操作结果显示在当前会话回执。
+
+   在授权中心选择账号后可导出 AT／RT 文本、Token JSON、sub2api JSON、单账号 Codex JSON 或多账号 CPA ZIP。Codex／CPA 格式需要实际由 Codex OAuth 客户端签发并具备所需字段的凭据；其他可用字段可选择 Token JSON 导出。下载包含敏感令牌，按团队凭据方式保管。自动登录加密密钥位于 CPR 持久运行目录的 `login.key`，与原私有运行数据一起保留。
 4. 使用 CPR 内部管理入口创建一个账号组，例如调用 `POST /api/admin/account-groups/create`，请求体为 `{"name":"Team","color":"#2563EBFF"}`，管理 Key 保持在部署者受保护的调用环境。从 New API 的账号详情将已授权账号加入该组。
 5. 在 New API 创建 [专用渠道](COMPOSE.md#x13-成员授权)：OpenAI 兼容、服务根 `http://cpr:8080`、启用所需模型和 Responses WebSocket。填写独立占位 Key，代理和覆盖留空。记录实际渠道 ID，设为 `new-api.env` 的 `XINAPI_CPR_CHANNEL_ID`，再执行：
 

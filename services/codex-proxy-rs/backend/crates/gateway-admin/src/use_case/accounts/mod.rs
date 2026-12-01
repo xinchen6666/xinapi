@@ -1,5 +1,6 @@
 //! 统一账号目录与原生 Provider 分派
 
+mod authorization;
 mod reset_credit_automation;
 
 use std::{
@@ -71,6 +72,24 @@ pub trait AccountsService: Send + Sync {
         context: &MutationContext,
         account_ids: Vec<ProviderAccountId>,
     ) -> Result<AccountExportBundle, AdminError>;
+
+    async fn export_authorization_center(
+        &self,
+        context: &MutationContext,
+        account_ids: Vec<ProviderAccountId>,
+    ) -> Result<AccountExportBundle, AdminError> {
+        self.export(context, account_ids).await
+    }
+
+    async fn authorization_facts(
+        &self,
+        _account_ids: &[ProviderAccountId],
+    ) -> Result<
+        BTreeMap<String, crate::model::account_authorization::AccountAuthorizationFacts>,
+        AdminError,
+    > {
+        Ok(BTreeMap::new())
+    }
 
     async fn refresh(
         &self,
@@ -678,57 +697,30 @@ impl AccountsService for DefaultAccountsService {
         context: &MutationContext,
         account_ids: Vec<ProviderAccountId>,
     ) -> Result<AccountExportBundle, AdminError> {
-        let providers = &self.providers;
-        if account_ids.is_empty() || account_ids.len() > 200 {
-            return Err(AdminError::invalid("账号导出数量必须在 1 到 200 之间"));
-        }
-        let exported_ids = account_ids.clone();
-        let mut grouped = BTreeMap::<ProviderKind, Vec<ProviderAccountId>>::new();
-        for account_id in account_ids {
-            let account = self.load_account(&account_id).await?;
-            grouped
-                .entry(account.account.provider_kind)
-                .or_default()
-                .push(account_id);
-        }
-        if grouped.values().any(|ids| {
-            let unique = ids.iter().collect::<std::collections::BTreeSet<_>>();
-            unique.len() != ids.len()
-        }) {
-            return Err(AdminError::invalid("账号导出列表包含重复 ID"));
-        }
-        // 混选时先确认全部 Provider 已注册，拒绝路径不读取任何一组明文凭据
-        let export_groups = grouped
-            .into_iter()
-            .map(|(provider_kind, ids)| {
-                let provider = providers
-                    .require(&provider_kind)
-                    .map_err(|error| map_provider_error(error, "provider account export"))?;
-                Ok((provider_kind, provider, ids))
-            })
-            .collect::<Result<Vec<_>, AdminError>>()?;
-        let mut documents = Vec::with_capacity(export_groups.len());
-        for (provider_kind, provider, ids) in export_groups {
-            let credentials = self
-                .accounts
-                .load_credentials_for_export(&provider_kind, &ids)
-                .await
-                .map_err(|error| map_store_error(error, "provider account export"))?;
-            documents.push(
-                provider
-                    .export_credentials(credentials)
-                    .await
-                    .map_err(|error| map_provider_error(error, "provider account export"))?,
-            );
-        }
-        self.accounts
-            .record_credential_export(&exported_ids, context)
+        self.export_selected_credentials(context, account_ids, false)
             .await
-            .map_err(|error| map_store_error(error, "provider account export audit"))?;
-        Ok(AccountExportBundle {
-            exported_at: Utc::now(),
-            documents,
-        })
+    }
+
+    async fn export_authorization_center(
+        &self,
+        context: &MutationContext,
+        account_ids: Vec<ProviderAccountId>,
+    ) -> Result<AccountExportBundle, AdminError> {
+        self.export_selected_credentials(context, account_ids, true)
+            .await
+    }
+
+    async fn authorization_facts(
+        &self,
+        account_ids: &[ProviderAccountId],
+    ) -> Result<
+        BTreeMap<String, crate::model::account_authorization::AccountAuthorizationFacts>,
+        AdminError,
+    > {
+        self.accounts
+            .account_authorization_facts(account_ids)
+            .await
+            .map_err(|error| map_store_error(error, "account authorization facts"))
     }
 
     async fn refresh(

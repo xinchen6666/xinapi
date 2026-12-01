@@ -19,9 +19,20 @@ pub struct StoreBundle {
     command_writers: Option<CommandStoreWriters>,
     command_drain: Option<CommandStoreDrain>,
     analytics: postgres::PgRequestAnalyticsRepository,
+    login_credentials: Option<Arc<postgres::PgLoginCredentialStore>>,
 }
 
 impl StoreBundle {
+    /// Admin 保存与 Provider 续登共享经启动认证的部署密钥
+    #[must_use]
+    pub fn login_credentials(
+        &self,
+    ) -> Option<Arc<dyn gateway_core::account::LoginCredentialStore>> {
+        self.login_credentials
+            .as_ref()
+            .map(|store| Arc::clone(store) as Arc<dyn gateway_core::account::LoginCredentialStore>)
+    }
+
     /// 只在启动 HTTP 服务时读取部署标记，命令行只读模式不依赖新迁移
     pub async fn peer_routing_id(&self) -> StoreResult<uuid::Uuid> {
         sqlx::query_scalar("select peer_routing_id from runtime_settings where id = 1")
@@ -141,6 +152,22 @@ async fn connect(
     } else {
         postgres::connect_and_migrate(&database_url, config.pool).await?
     };
+    let login_credentials = if read_only {
+        None
+    } else {
+        Some(Arc::new(
+            postgres::PgLoginCredentialStore::from_path(pool.clone(), &config.login_key_path())
+                .await
+                .map_err(|error| {
+                    StoreError::InvalidData {
+                        entity: "account login credentials",
+                        message: "authenticate deployment login key".to_owned(),
+                        source: None,
+                    }
+                    .with_source(error)
+                })?,
+        ))
+    };
     let observability_query_budget = postgres::ObservabilityQueryBudget::try_new(
         config.pool.observability_max_connections(),
         config.pool.acquire_timeout(),
@@ -200,13 +227,18 @@ async fn connect(
         pool.clone(),
         observability_query_budget.clone(),
     ));
+    let admin_accounts = postgres::PgAdminAccountStore::new(
+        pool.clone(),
+        Some(Arc::clone(&cooldowns) as Arc<dyn ProviderCooldownPort>),
+        observability_query_budget.clone(),
+    );
+    let admin_accounts = match &login_credentials {
+        Some(credentials) => admin_accounts.with_login_credentials(Arc::clone(credentials)),
+        None => admin_accounts,
+    };
     let admin_ports = AdminStorePorts::new(
         AdminAccountStorePorts::new(
-            Arc::new(postgres::PgAdminAccountStore::new(
-                pool.clone(),
-                Some(Arc::clone(&cooldowns) as Arc<dyn ProviderCooldownPort>),
-                observability_query_budget.clone(),
-            )),
+            Arc::new(admin_accounts),
             admin_account_runtime,
             Arc::new(
                 postgres::PgAccountGroupRepository::new(
@@ -371,6 +403,7 @@ async fn connect(
         worker_contributions,
         command_writers,
         command_drain: None,
+        login_credentials,
     })
 }
 

@@ -165,6 +165,12 @@ impl StoreConfig {
         &self.backup_staging_dir
     }
 
+    /// 登录续登秘密使用同一数据根目录中的独立密钥
+    #[must_use]
+    pub fn login_key_path(&self) -> PathBuf {
+        self.subscription_key_path.with_file_name("login.key")
+    }
+
     /// 订阅文档独立使用部署数据目录中的专用密钥
     #[must_use]
     pub fn subscription_key_path(&self) -> &Path {

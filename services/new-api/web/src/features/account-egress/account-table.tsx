@@ -20,7 +20,18 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { DataTableBulkActions } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { AccountCredentialExportDialog } from '@/features/account-authorization/components/account-credential-export-dialog'
+import { EgressModeLabel } from '@/features/account-authorization/components/egress-mode-label'
+import { accountSupportsCredentialExport } from '@/features/account-authorization/lib/capabilities'
+import {
+  ADMIN_PERMISSION_ACTIONS,
+  ADMIN_PERMISSION_RESOURCES,
+  hasPermission,
+} from '@/lib/admin-permissions'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { AccountDetailsDialog } from './account-details-dialog'
 import { getAccounts } from './api'
@@ -37,16 +48,23 @@ const STATUS_LABELS: Record<string, string> = {
   error: 'Error',
 }
 
-type AccountTableProps = {
+type Props = {
   userId: number
   sessionId: string
   onAccessDenied: () => void
   onReauthorize: (target: AccountOAuthTarget) => void
 }
 
-export function AccountTable(props: AccountTableProps) {
+export function AccountTable(props: Props) {
   const { t } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
+  const canAuthorize = hasPermission(
+    user,
+    ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
+    ADMIN_PERMISSION_ACTIONS.AUTHORIZE
+  )
   const [details, setDetails] = useState<Account | null>(null)
+  const [exporting, setExporting] = useState<Account[] | null>(null)
   const columns: ColumnDef<Account>[] = [
     {
       accessorKey: 'name',
@@ -71,6 +89,21 @@ export function AccountTable(props: AccountTableProps) {
       cell: ({ row }) => row.original.planType ?? '—',
     },
     {
+      accessorKey: 'egressMode',
+      header: t('Account egress'),
+      cell: ({ row }) => <EgressModeLabel mode={row.original.egressMode} />,
+    },
+    {
+      accessorKey: 'hasLoginCredentials',
+      header: t('Automatic relogin credentials'),
+      cell: ({ row }) => {
+        if (row.original.hasLoginCredentials == null) return '—'
+        return row.original.hasLoginCredentials
+          ? t('Configured')
+          : t('Pending configuration')
+      },
+    },
+    {
       accessorKey: 'outboundProxyId',
       header: t('Egress ID'),
       cell: ({ row }) => (
@@ -81,16 +114,51 @@ export function AccountTable(props: AccountTableProps) {
       id: 'details',
       header: t('Actions'),
       cell: ({ row }) => (
-        <Button
-          variant='outline'
-          size='sm'
-          onClick={() => setDetails(row.original)}
-        >
-          {t('Open account details')}
-        </Button>
+        <div className='flex flex-wrap gap-2'>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => setDetails(row.original)}
+          >
+            {t('Open account details')}
+          </Button>
+          {canAuthorize && accountSupportsCredentialExport(row.original) && (
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => setExporting([row.original])}
+            >
+              {t('Export credentials')}
+            </Button>
+          )}
+        </div>
       ),
     },
   ]
+  if (canAuthorize) {
+    columns.unshift({
+      id: 'select',
+      header: ({ table }) => (
+        <Checkbox
+          checked={table.getIsAllPageRowsSelected()}
+          indeterminate={table.getIsSomePageRowsSelected()}
+          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+          aria-label={t('Select all')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          aria-label={t('Select row')}
+        />
+      ),
+      enableSorting: false,
+      enableHiding: false,
+      size: 40,
+    })
+  }
   return (
     <>
       <ReadOnlyList
@@ -100,6 +168,33 @@ export function AccountTable(props: AccountTableProps) {
         columns={columns}
         load={getAccounts}
         onAccessDenied={props.onAccessDenied}
+        enableRowSelection={
+          canAuthorize &&
+          ((row) => accountSupportsCredentialExport(row.original))
+        }
+        renderBulkActions={
+          canAuthorize
+            ? (table) => (
+                <DataTableBulkActions
+                  table={table}
+                  entityName={t('Upstream accounts')}
+                >
+                  <Button
+                    size='sm'
+                    onClick={() =>
+                      setExporting(
+                        table
+                          .getFilteredSelectedRowModel()
+                          .rows.map((row) => row.original)
+                      )
+                    }
+                  >
+                    {t('Export selected credentials')}
+                  </Button>
+                </DataTableBulkActions>
+              )
+            : undefined
+        }
       />
       {details && (
         <AccountDetailsDialog
@@ -110,6 +205,13 @@ export function AccountTable(props: AccountTableProps) {
             setDetails(null)
             props.onReauthorize(target)
           }}
+        />
+      )}
+      {exporting && canAuthorize && (
+        <AccountCredentialExportDialog
+          accounts={exporting}
+          sessionId={props.sessionId}
+          onClose={() => setExporting(null)}
         />
       )}
     </>

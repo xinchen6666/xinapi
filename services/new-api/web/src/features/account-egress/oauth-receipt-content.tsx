@@ -33,7 +33,40 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 
 import type { useOAuthReceipt } from './hooks/use-oauth-receipt'
-import { OAuthReceiptFacts } from './oauth-receipt-facts'
+import { OAuthReceiptFacts, OAuthStatus } from './oauth-receipt-facts'
+
+const RECEIPT_REASON_KEYS: Record<string, string> = {
+  token_import_rejected:
+    'Credential import failed. Review the credential format and start a new import.',
+  login_rejected:
+    'Automatic login failed. Review the account credentials or continue with official browser login.',
+  manual_verification_required:
+    'Manual verification is required. Continue with official browser login to complete the security challenge.',
+  credentials_rejected:
+    'The provider rejected the login credentials. Review them and start a new login.',
+  refresh_token_rejected:
+    'The provider rejected the refresh token. Reauthorize the account.',
+  upstream_network_error:
+    'The provider connection failed. Check the selected egress and start a new authorization.',
+  upstream_rate_limited:
+    'The provider rate limit was reached. Wait, then start a new authorization with the same egress.',
+  token_response_invalid:
+    'The provider returned an incomplete token response. Start a new authorization.',
+  login_unavailable:
+    'Automatic login is unavailable. Continue with official browser login.',
+  start_failed:
+    'Authorization start failed. Review the account and egress, then start a new attempt.',
+  receipt_mismatch:
+    'The receipt differs from this operation. Refresh authorization receipts to confirm the result.',
+  receipt_unknown:
+    'The operation result is unknown. Refresh its status before trying again.',
+  receipt_unavailable:
+    'The authorization receipt is unavailable. Refresh authorization receipts to confirm the result.',
+  start_unknown:
+    'The authorization start result is unknown. Refresh authorization receipts before starting another attempt.',
+  completion_unknown:
+    'The authorization completion result is unknown. Refresh the receipt before starting another attempt.',
+}
 
 export function OAuthReceiptContent(props: {
   state: ReturnType<typeof useOAuthReceipt>
@@ -50,6 +83,11 @@ export function OAuthReceiptContent(props: {
     prepareCompletion,
     errorMessage,
   } = props.state
+  const reason = receipt.data?.reason
+  const reasonKey =
+    reason && Object.hasOwn(RECEIPT_REASON_KEYS, reason)
+      ? RECEIPT_REASON_KEYS[reason]
+      : undefined
   return (
     <>
       {receipt.isPending && <LoadingState />}
@@ -62,7 +100,37 @@ export function OAuthReceiptContent(props: {
       )}
       {receipt.data && !receipt.isError && (
         <FieldGroup>
-          <OAuthReceiptFacts receipt={receipt.data} />
+          <div>
+            <OAuthStatus status={receipt.data.status} />
+          </div>
+          {receipt.data.status === 'completed' && (
+            <Alert>
+              <AlertDescription>
+                {t(
+                  'Account connected. Open Upstream accounts to assign its team group.'
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {canComplete && (
+            <ol className='list-decimal space-y-2 pl-5 text-sm'>
+              <li>
+                {t(
+                  'Open the authorization link and sign in to your provider account.'
+                )}
+              </li>
+              <li>
+                {t(
+                  'After approval, copy the full localhost callback address from the browser address bar, including code and state. The local page may show a connection error.'
+                )}
+              </li>
+              <li>
+                {t(
+                  'Return here, paste the callback address, and submit it once.'
+                )}
+              </li>
+            </ol>
+          )}
           {receipt.data.status === 'pending' &&
             link &&
             !expired &&
@@ -110,16 +178,20 @@ export function OAuthReceiptContent(props: {
             </Alert>
           )}
           {(attempted || receipt.data.status === 'unknown') &&
-            receipt.data.status !== 'completed' && (
+            receipt.data.status !== 'completed' &&
+            receipt.data.status !== 'failed' &&
+            receipt.data.status !== 'cancelled' &&
+            receipt.data.status !== 'expired' && (
               <Alert>
                 <AlertDescription>
                   {t(
-                    'The callback was cleared. Refresh the receipt to confirm the outcome, or start a new authorization.'
+                    'Authorization material was cleared. Refresh the receipt to confirm the outcome before starting another attempt.'
                   )}
                 </AlertDescription>
               </Alert>
             )}
-          {expired && receipt.data.status === 'pending' && (
+          {(receipt.data.status === 'expired' ||
+            (expired && receipt.data.status === 'pending')) && (
             <Alert>
               <AlertDescription>
                 {t(
@@ -167,6 +239,31 @@ export function OAuthReceiptContent(props: {
               </FieldGroup>
             </form>
           )}
+          {(receipt.data.status === 'failed' ||
+            ((receipt.data.status === 'cancelled' ||
+              receipt.data.status === 'unknown') &&
+              reasonKey)) && (
+            <Alert
+              variant={
+                receipt.data.status === 'failed' ? 'destructive' : 'default'
+              }
+            >
+              <AlertDescription>
+                {t(
+                  reasonKey ??
+                    'Account authorization failed. Review the credentials and egress, then start a new attempt.'
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+          <details className='rounded-lg border p-3'>
+            <summary className='cursor-pointer text-sm'>
+              {t('Connection details')}
+            </summary>
+            <div className='pt-3'>
+              <OAuthReceiptFacts receipt={receipt.data} />
+            </div>
+          </details>
           {errorMessage && (
             <Alert variant='destructive'>
               <AlertDescription>{errorMessage}</AlertDescription>

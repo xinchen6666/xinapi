@@ -17,9 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import type { ColumnDef, PaginationState } from '@tanstack/react-table'
+import type {
+  ColumnDef,
+  PaginationState,
+  Table,
+  TableOptions,
+} from '@tanstack/react-table'
 import { isAxiosError } from 'axios'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTablePage, useDataTable } from '@/components/data-table'
@@ -29,7 +34,6 @@ import { Button } from '@/components/ui/button'
 import type { ListPage } from './types'
 
 const EMPTY_ITEMS: never[] = []
-
 type ReadOnlyListProps<T extends { id: string }> = {
   kind: 'accounts' | 'proxies'
   userId: number
@@ -41,6 +45,8 @@ type ReadOnlyListProps<T extends { id: string }> = {
     signal: AbortSignal
   ) => Promise<ListPage<T>>
   onAccessDenied: () => void
+  enableRowSelection?: TableOptions<T>['enableRowSelection']
+  renderBulkActions?: (table: Table<T>) => ReactNode
 }
 
 export function ReadOnlyList<T extends { id: string }>(
@@ -79,6 +85,7 @@ export function ReadOnlyList<T extends { id: string }>(
     pagination,
     onPaginationChange: (updater) => {
       if (query.isFetching || query.isError) return
+      table.resetRowSelection()
       setPagination((current) => {
         const next = typeof updater === 'function' ? updater(current) : updater
         return {
@@ -89,7 +96,7 @@ export function ReadOnlyList<T extends { id: string }>(
     },
     manualPagination: true,
     enableSorting: false,
-    enableRowSelection: false,
+    enableRowSelection: props.enableRowSelection ?? false,
   })
   if (query.isError) {
     return (
@@ -112,13 +119,18 @@ export function ReadOnlyList<T extends { id: string }>(
             variant='outline'
             size='sm'
             disabled={query.isFetching}
-            onClick={() => void query.refetch()}
+            onClick={() => {
+              table.resetRowSelection()
+              void query.refetch()
+            }}
           >
             {t('Refresh')}
           </Button>
         </div>
       }
-      mobileProps={{ enableRowSelection: false }}
+      bulkActions={props.renderBulkActions?.(table)}
+      showMobileBulkActions={!!props.renderBulkActions}
+      mobileProps={{ enableRowSelection: !!props.enableRowSelection }}
       applyHeaderSize
     />
   )

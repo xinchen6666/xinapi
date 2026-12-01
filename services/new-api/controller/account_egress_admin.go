@@ -94,8 +94,12 @@ func accountEgressResponse(c *gin.Context, data any, err error) {
 // accountEgressAudit stores approved identifiers and an explicit result, including
 // business failures whose transport returned 200. The framework fallback stays
 // active for requests rejected before a command passes validation.
-func accountEgressAudit(c *gin.Context, action, entityType, entityID, operationID, result, code string) {
+func accountEgressAudit(c *gin.Context, action, entityType, entityID, operationID, result, code string, export ...dto.AccountAuthorizationExport) {
 	params := map[string]any{"entity_type": entityType, "result": result}
+	if len(export) > 0 {
+		params["account_ids"] = append([]string{}, export[0].AccountIDs...)
+		params["format"] = export[0].Format
+	}
 	if entityID != "" {
 		params["entity_id"] = entityID
 	}

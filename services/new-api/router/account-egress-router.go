@@ -29,6 +29,8 @@ func registerAccountEgressRoutes(apiRouter *gin.RouterGroup) {
 	group.GET("/members/:id", middleware.RequirePermission(authz.AccountEgressManageAccounts), controller.GetCprMemberAccess)
 
 	egress := group.Group("", middleware.RequirePermission(authz.AccountEgressManageEgress), middleware.RequireBrowserSessionOrigin(), middleware.UserCriticalRateLimit("account_egress_operations"))
+	egress.POST("/accounts/egress", controller.UpdateAccountAuthorizationEgress)
+	egress.POST("/proxies", controller.CreateAccountAuthorizationProxy)
 	egress.POST("/engines/stop", controller.StopAccountEgressEngine)
 	egress.POST("/engines/reclaim", controller.ReclaimAccountEgressEngine)
 	egress.POST("/engines/test-node", controller.TestAccountEgressNode)
@@ -44,6 +46,10 @@ func registerAccountEgressRoutes(apiRouter *gin.RouterGroup) {
 	sources.POST("/subscription-sources/refresh", controller.RefreshSubscriptionSource)
 	sources.POST("/subscription-sources/approve", controller.ApproveSubscriptionSource)
 
+	group.POST("/token-import", middleware.RequirePermission(authz.AccountEgressAuthorize), middleware.RequireBrowserSessionOrigin(), middleware.CriticalRateLimit(), controller.ImportCprAccountToken)
+	group.POST("/login", middleware.RequirePermission(authz.AccountEgressAuthorize), middleware.RequireBrowserSessionOrigin(), middleware.CriticalRateLimit(), controller.LoginCprAccount)
+	group.POST("/credential-import", middleware.RequirePermission(authz.AccountEgressAuthorize), middleware.RequireBrowserSessionOrigin(), middleware.CriticalRateLimit(), controller.ImportCprAccountCredentials)
+	group.POST("/accounts/export", middleware.RequirePermission(authz.AccountEgressAuthorize), middleware.RequireBrowserSessionOrigin(), middleware.CriticalRateLimit(), controller.ExportAccountAuthorization)
 	oauth := group.Group("/oauth/operations", middleware.RequirePermission(authz.AccountEgressAuthorize))
 	oauth.GET("", controller.ListCprOAuthOperations)
 	oauth.GET("/:operation_id", controller.GetCprOAuthOperation)

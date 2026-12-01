@@ -92,6 +92,9 @@ def read_target(root, revision, component):
     )
     if target["context"] != expected:
         raise BuildError("The selected source context differs from the component.")
+    helper = target.get("auth_helper_context")
+    if helper is not None and (component != "cpr" or helper != "services/auth-helper"):
+        raise BuildError("The authentication helper context must belong to CPR.")
     for key in ("context", "dockerfile", "dockerignore"):
         safe_path(target[key])
     if not re.fullmatch(
@@ -115,6 +118,25 @@ def prepare_snapshot(root, revision, target, folder):
             if ".git" in PurePosixPath(item.name).parts:
                 raise BuildError("Unexpected Git metadata in build context.")
         archive.extractall(context, filter="data")
+    helper = target.get("auth_helper_context")
+    if helper is not None:
+        if (
+            target["context"] != "services/codex-proxy-rs"
+            or helper != "services/auth-helper"
+        ):
+            raise BuildError("Unexpected authentication helper context.")
+        helper_context = context / "auth-helper"
+        helper_context.mkdir()
+        helper_raw = git(root, "archive", "--format=tar", revision + ":" + helper)
+        with tarfile.open(fileobj=io.BytesIO(helper_raw), mode="r:") as archive:
+            if any(
+                ".git" in PurePosixPath(item.name).parts
+                for item in archive.getmembers()
+            ):
+                raise BuildError(
+                    "Unexpected Git metadata in authentication helper context."
+                )
+            archive.extractall(helper_context, filter="data")
     dockerfile = folder / "Dockerfile"
     dockerfile.write_bytes(read_git_file(root, revision, target["dockerfile"]))
     dockerignore = folder / "Dockerfile.dockerignore"

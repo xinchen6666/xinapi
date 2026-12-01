@@ -4,7 +4,7 @@ mod quota;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -76,6 +76,8 @@ use crate::transport::{
 
 const PROVIDER_NAME: &str = "openai";
 const PENDING_DOCUMENT_SCHEMA_VERSION: u64 = 3;
+/// 初次登录链为 BFF180s 与 Web190s 合同中的 Store 提交和回执保留窗口
+const ACCOUNT_LOGIN_TIMEOUT: Duration = Duration::from_secs(170);
 
 /// OpenAI 对终态 Admin port 的唯一实现
 pub(crate) struct OpenAiAdminProvider {
@@ -89,6 +91,7 @@ pub(crate) struct OpenAiAdminProvider {
     catalog: Arc<CodexCredentialCatalogService>,
     websocket_pool: Arc<CodexWebSocketPool>,
     desktop_release: CodexDesktopReleaseStatus,
+    login_executor: Option<Arc<dyn gateway_core::account::AccountLoginExecutor>>,
 }
 
 pub(crate) struct OpenAiAdminServices {
@@ -97,6 +100,7 @@ pub(crate) struct OpenAiAdminServices {
     pub(crate) profile_statistics: Arc<CodexCredentialProfileService>,
     pub(crate) quota: Arc<CodexCredentialQuotaService>,
     pub(crate) catalog: Arc<CodexCredentialCatalogService>,
+    pub(crate) login_executor: Option<Arc<dyn gateway_core::account::AccountLoginExecutor>>,
 }
 
 impl OpenAiAdminProvider {
@@ -120,6 +124,7 @@ impl OpenAiAdminProvider {
             catalog: services.catalog,
             websocket_pool,
             desktop_release,
+            login_executor: services.login_executor,
         }
     }
 
@@ -540,6 +545,202 @@ impl ProviderAdmin for OpenAiAdminProvider {
             provider_kind: self.provider_kind.clone(),
             credentials,
         })
+    }
+
+    async fn prepare_managed_token_import(
+        &self,
+        pending: PendingAuthorizationMutation,
+        account_id: ProviderAccountId,
+        access_token: String,
+    ) -> Result<PreparedAuthorizationCommit, ProviderAdminError> {
+        if pending.provider_kind() != &self.provider_kind
+            || pending.managed_authorization().is_none()
+        {
+            return Err(provider_admin_error(ProviderAdminErrorKind::Invalid));
+        }
+        let AuthorizationMutationTarget::Create { name } = pending.target() else {
+            return Err(provider_admin_error(ProviderAdminErrorKind::Invalid));
+        };
+        let proxy = pending
+            .outbound_proxy()
+            .ok_or_else(|| provider_admin_error(ProviderAdminErrorKind::Invalid))?;
+        let prepared = self
+            .credentials
+            .prepare_managed_access_token(account_id.to_string(), name.clone(), access_token, proxy)
+            .await
+            .map_err(map_credential_admin_error)?;
+        self.quota
+            .verify_import_access(&prepared)
+            .await
+            .map_err(map_quota_error)?;
+        let prepared = self.preserve_existing_installation_id(prepared).await?;
+        Ok(PreparedAuthorizationCommit::new(
+            pending,
+            PreparedAuthorizationCredential::Create(Box::new(prepared_create(
+                prepared,
+                Utc::now(),
+            )?)),
+        ))
+    }
+
+    async fn prepare_managed_credential_import(
+        &self,
+        pending: PendingAuthorizationMutation,
+        account_id: ProviderAccountId,
+        document: ProviderDocument,
+    ) -> Result<PreparedAuthorizationCommit, ProviderAdminError> {
+        if pending.provider_kind() != &self.provider_kind
+            || pending.managed_authorization().is_none()
+        {
+            return Err(provider_admin_error(ProviderAdminErrorKind::Invalid));
+        }
+        let proxy = pending
+            .outbound_proxy()
+            .ok_or_else(|| provider_admin_error(ProviderAdminErrorKind::Invalid))?;
+        let (current, name) = match pending.target() {
+            AuthorizationMutationTarget::Create { name } => (None, name.clone()),
+            AuthorizationMutationTarget::Reauthorize { account_id: target } => {
+                if target != &account_id {
+                    return Err(provider_admin_error(ProviderAdminErrorKind::Invalid));
+                }
+                let current = self
+                    .accounts
+                    .load_current_credential(target)
+                    .await
+                    .map_err(map_store_error)?;
+                if current.account.provider() != &self.provider_kind {
+                    return Err(provider_admin_error(ProviderAdminErrorKind::Invalid));
+                }
+                let name = current.account.name().to_owned();
+                (Some(current), name)
+            }
+        };
+        let prepared = self
+            .credentials
+            .prepare_managed_import_document(
+                Value::Object(document.into_provider_data().into_inner()),
+                proxy,
+                &account_id,
+                &name,
+            )
+            .await
+            .map_err(map_credential_admin_error)?;
+        if prepared.account.authentication_kind()
+            == crate::credential::CODEX_AUTHENTICATION_KIND_OAUTH
+        {
+            self.quota
+                .verify_import_access(&prepared)
+                .await
+                .map_err(map_quota_error)?;
+        }
+        let credential = if let Some(mut current) = current {
+            if current.account.authentication_kind() != prepared.account.authentication_kind() {
+                return Err(provider_admin_error(ProviderAdminErrorKind::Unsupported));
+            }
+            let data = CodexCredentialCodec::decode_complete(&prepared.credential)
+                .map_err(|_| provider_admin_error(ProviderAdminErrorKind::Invalid))?;
+            let rotation = match data {
+                crate::credential::CodexCredentialData::OAuth(data) => {
+                    current.credential = CodexCredentialCodec::with_oauth_context(
+                        &current.credential,
+                        data.oauth_client_id,
+                        data.oauth_scope,
+                    )
+                    .map_err(|_| provider_admin_error(ProviderAdminErrorKind::Invalid))?;
+                    let secret = CodexOAuthSecret {
+                        access_token: SecretString::from(data.access_token),
+                        refresh_token: data.refresh_token.map(SecretString::from),
+                        id_token: data.id_token.map(SecretString::from),
+                    };
+                    let metadata = crate::credential::CodexOAuthMetadata {
+                        email: prepared.account.email().map(str::to_owned),
+                        chatgpt_user_id: prepared.account.upstream_user_id().map(str::to_owned),
+                        chatgpt_account_id: prepared
+                            .account
+                            .upstream_account_id()
+                            .map(str::to_owned),
+                        chatgpt_plan_type: prepared.account.plan_type().map(str::to_owned),
+                    };
+                    CodexCredentialAdmin.prepare_oauth_rotation(
+                        current,
+                        secret,
+                        Some(metadata),
+                        prepared
+                            .account
+                            .access_token_expires_at()
+                            .map(DateTime::<Utc>::from),
+                        None,
+                    )
+                }
+                crate::credential::CodexCredentialData::ApiKey(data) => CodexCredentialAdmin
+                    .prepare_api_key_rotation(
+                        current,
+                        serde_json::json!({
+                            "base_url": data.base_url, "protocol": data.protocol,
+                            "transport": data.transport, "api_key": data.api_key,
+                        }),
+                    ),
+            }
+            .map_err(map_credential_admin_error)?;
+            PreparedAuthorizationCredential::Reauthorize(Box::new(prepared_rotation(
+                rotation,
+                self.provider_kind.clone(),
+            )?))
+        } else {
+            let prepared = self.preserve_existing_installation_id(prepared).await?;
+            PreparedAuthorizationCredential::Create(Box::new(prepared_create(
+                prepared,
+                Utc::now(),
+            )?))
+        };
+        Ok(PreparedAuthorizationCommit::new(pending, credential))
+    }
+
+    async fn prepare_account_login(
+        &self,
+        pending: PendingAuthorizationMutation,
+        account_id: ProviderAccountId,
+        credentials: gateway_core::account::AccountLoginCredentials,
+    ) -> Result<PreparedAuthorizationCommit, ProviderAdminError> {
+        tokio::time::timeout(ACCOUNT_LOGIN_TIMEOUT, async move {
+            if pending.provider_kind() != &self.provider_kind
+                || pending.managed_authorization().is_none()
+            {
+                return Err(provider_admin_error(ProviderAdminErrorKind::Invalid));
+            }
+            let proxy = pending
+                .outbound_proxy()
+                .ok_or_else(|| provider_admin_error(ProviderAdminErrorKind::Invalid))?;
+            let executor = self
+                .login_executor
+                .as_ref()
+                .ok_or_else(|| provider_admin_error(ProviderAdminErrorKind::Unsupported))?;
+            gateway_egress::admit(Some(proxy))
+                .await
+                .map_err(|_| provider_admin_error(ProviderAdminErrorKind::Unavailable))?;
+            let client_id = crate::credential::token_client::OFFICIAL_CODEX_OAUTH_CLIENT_ID;
+            let tokens = executor
+                .login_for_client(&credentials, client_id, Some(proxy))
+                .await
+                .map_err(crate::credential::login::map_admin_login_error)?;
+            if tokens.oauth_client_id != client_id {
+                return Err(crate::credential::login::map_admin_login_error(
+                    gateway_core::account::AccountLoginError::InvalidToken,
+                ));
+            }
+            crate::credential::login::validate_login_tokens(&tokens, &credentials, Some(proxy))
+                .await
+                .map_err(crate::credential::login::map_admin_login_error)?;
+            let document = crate::credential::login::login_token_document(tokens);
+            self.prepare_managed_credential_import(pending, account_id, document)
+                .await
+        })
+        .await
+        .map_err(|_| {
+            crate::credential::login::map_admin_login_error(
+                gateway_core::account::AccountLoginError::Network,
+            )
+        })?
     }
 
     async fn start_authorization(

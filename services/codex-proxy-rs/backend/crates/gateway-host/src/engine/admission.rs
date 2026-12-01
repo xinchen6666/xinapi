@@ -29,8 +29,6 @@ impl ManagedEgressGate for StrictEgressGate {
                 self.engines
                     .authorize_egress(&target, proxy.ok_or(ManagedEgressDenied)?)
                     .await
-            } else if proxy.is_some_and(OutboundProxy::is_managed) {
-                Err(ManagedEgressDenied)
             } else {
                 Ok(())
             }
@@ -48,13 +46,17 @@ impl ManagedEgressGate for StrictEgressGate {
                 | Some(ManagedEgressRequirement::Reservation { .. })
                 | Some(ManagedEgressRequirement::Account { .. }) => tokio::time::timeout(
                     std::time::Duration::from_secs(3),
-                    self.state.authorize(proxy),
+                    self.state.authorize_selection(proxy),
                 )
                 .await
                 .map_err(|_| ManagedEgressDenied)??,
                 None => return Err(ManagedEgressDenied),
             };
-            self.engines.authorize_egress(&target, proxy).await
+            if let Some(target) = target {
+                self.engines.authorize_egress(&target, proxy).await
+            } else {
+                Ok(())
+            }
         })
     }
 }

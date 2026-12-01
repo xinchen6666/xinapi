@@ -51,6 +51,13 @@ pub trait ManagedEgressState: Send + Sync {
         &'a self,
         proxy: &'a OutboundProxy,
     ) -> BoxFuture<'a, Result<ManagedEgressTarget, ManagedEgressDenied>>;
+    /// 账号显式直连与自定义代理复核持久选择，订阅出口另返回引擎目标
+    fn authorize_selection<'a>(
+        &'a self,
+        proxy: &'a OutboundProxy,
+    ) -> BoxFuture<'a, Result<Option<ManagedEgressTarget>, ManagedEgressDenied>> {
+        Box::pin(async move { self.authorize(proxy).await.map(Some) })
+    }
 }
 pub trait ManagedEgressGate: Send + Sync {
     fn admit_account<'a>(
@@ -67,6 +74,7 @@ pub trait ManagedEgressGate: Send + Sync {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct OutboundProxy {
     url: Option<Url>,
+    direct: bool,
     max_websocket_connections: u32,
     route_generation: u64,
     managed: Option<Arc<ManagedEgressRequirement>>,
@@ -76,6 +84,9 @@ pub struct OutboundProxy {
 pub struct InvalidOutboundProxy;
 impl OutboundProxy {
     pub fn parse(value: &str) -> Result<Self, InvalidOutboundProxy> {
+        if value == "direct://" {
+            return Ok(Self::direct());
+        }
         if value.len() > 4096 || value.chars().any(char::is_control) {
             return Err(InvalidOutboundProxy);
         }
@@ -91,15 +102,32 @@ impl OutboundProxy {
         }
         Ok(Self {
             url: Some(url),
+            direct: false,
             max_websocket_connections: 0,
             route_generation: 0,
             managed: None,
         })
     }
+    /// 显式直连由传输层跳过环境代理，保留出口代次供连接池区分
+    #[must_use]
+    pub fn direct() -> Self {
+        Self {
+            url: None,
+            direct: true,
+            max_websocket_connections: 0,
+            route_generation: 0,
+            managed: None,
+        }
+    }
+    #[must_use]
+    pub const fn is_direct(&self) -> bool {
+        self.direct
+    }
     #[must_use]
     pub fn blocked_managed(account_id: String) -> Self {
         Self {
             url: None,
+            direct: false,
             max_websocket_connections: 0,
             route_generation: 0,
             managed: Some(Arc::new(ManagedEgressRequirement::Blocked { account_id })),
@@ -119,7 +147,7 @@ impl OutboundProxy {
         self.managed.is_some() || self.route_generation > 0
     }
     pub fn ensure_sendable(&self) -> Result<(), ManagedEgressDenied> {
-        if self.url.is_none()
+        if (!self.direct && self.url.is_none())
             || matches!(
                 self.managed.as_deref(),
                 Some(ManagedEgressRequirement::Blocked { .. })
@@ -151,7 +179,11 @@ impl OutboundProxy {
     /// 拒绝状态返回空值，任何URL解析均明确失败
     #[must_use]
     pub fn expose_url(&self) -> &str {
-        self.url.as_ref().map_or("", Url::as_str)
+        if self.direct {
+            "direct://"
+        } else {
+            self.url.as_ref().map_or("", Url::as_str)
+        }
     }
     #[must_use]
     pub fn dial_endpoint(&self) -> ProxyEndpoint {
@@ -174,6 +206,9 @@ impl OutboundProxy {
     }
     #[must_use]
     pub fn endpoint(&self) -> String {
+        if self.direct {
+            return "direct://".to_owned();
+        }
         let Some(mut url) = self.url.clone() else {
             return String::new();
         };

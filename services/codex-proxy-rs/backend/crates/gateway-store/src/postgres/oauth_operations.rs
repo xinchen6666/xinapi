@@ -36,7 +36,8 @@ pub(crate) struct OperationRow {
     pub(crate) planned_account_id: String,
     pub(crate) is_new: bool,
     pub(crate) provider_kind: String,
-    pub(crate) node: Json<RouteNode>,
+    pub(crate) egress_mode: String,
+    pub(crate) node: Option<Json<RouteNode>>,
     pub(crate) observation: Option<Json<RouteObservation>>,
     pub(crate) expected_source_revision: i64,
     pub(crate) proxy_id: String,
@@ -62,7 +63,10 @@ impl OperationRow {
     }
 
     fn expired_reservation(&self) -> bool {
-        self.is_new && self.expires_at <= Utc::now() && reclaimable_phase(&self.phase)
+        self.egress_mode == "subscription_node"
+            && self.is_new
+            && self.expires_at <= Utc::now()
+            && reclaimable_phase(&self.phase)
     }
 
     pub(crate) fn view(self, receipt_confirmed: bool) -> AdminStoreResult<OAuthOperation> {
@@ -70,7 +74,8 @@ impl OperationRow {
             request: self.request.0,
             owner: self.owner.0,
             planned_account_id: self.planned_account_id,
-            node: self.node.0,
+            node: self.node.map(|value| value.0),
+            egress_mode: self.egress_mode,
             observation: self.observation.map(|value| value.0),
             source_revision: unsigned(self.expected_source_revision)?,
             proxy_id: self.proxy_id,
@@ -149,9 +154,13 @@ async fn locked_operation(
 macro_rules! reservation_has_references {
     () => {
         "(
-    exists(select 1 from provider_accounts a where a.id=o.planned_account_id or a.outbound_proxy_id=o.proxy_id)
-    or exists(select 1 from managed_routes r where r.account_id=o.planned_account_id or r.proxy_id=o.proxy_id)
-    or exists(select 1 from outbound_proxies p where p.id=o.proxy_id)
+    exists(select 1 from provider_accounts a where a.id=o.planned_account_id)
+    or exists(select 1 from managed_routes r where r.account_id=o.planned_account_id)
+    or (o.egress_mode='subscription_node' and (
+        exists(select 1 from provider_accounts a where a.outbound_proxy_id=o.proxy_id)
+        or exists(select 1 from managed_routes r where r.proxy_id=o.proxy_id)
+        or exists(select 1 from outbound_proxies p where p.id=o.proxy_id)
+    ))
 )"
     };
 }
@@ -188,34 +197,87 @@ async fn set_cancelled(
         .await
         .map_err(unavailable)
 }
-/// 配置写入沿相同全局锁，授权提交随后锁定相关来源与账号事实
+/// 配置写入沿相同全局锁，提交复核冻结出口与账号当前选择
 pub(crate) async fn validate_frozen(
     tx: &mut Transaction<'_, Postgres>,
     row: &OperationRow,
 ) -> AdminStoreResult<()> {
-    if row.expires_at <= Utc::now()
-        || (matches!(row.phase.as_str(), "pending" | "completing")
-            && !row.observation.as_ref().is_some_and(|value| value.success))
-    {
+    if row.expires_at <= Utc::now() || (row.egress_mode != "inherit" && row.route_generation <= 0) {
         return Err(conflict());
     }
-    let source: Option<i64> =
-        sqlx::query_scalar("select revision from subscription_sources where id=$1 for share")
-            .bind(id(&row.node.source_id)?)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(unavailable)?;
-    if source != Some(row.expected_source_revision) {
+    if row.egress_mode == "subscription_node" {
+        let node = row.node.as_ref().ok_or_else(conflict)?;
+        if matches!(row.phase.as_str(), "pending" | "completing")
+            && !row.observation.as_ref().is_some_and(|value| value.success)
+        {
+            return Err(conflict());
+        }
+        let revision: Option<i64> =
+            sqlx::query_scalar("select revision from subscription_sources where id=$1 for share")
+                .bind(id(&node.source_id)?)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(unavailable)?;
+        if revision != Some(row.expected_source_revision) {
+            return Err(conflict());
+        }
+    } else if row.node.is_some() || row.expected_source_revision != 0 || row.observation.is_some() {
         return Err(conflict());
+    }
+    match row.egress_mode.as_str() {
+        "direct"
+            if row.endpoint_url.as_deref() != Some("direct://")
+                || !row.proxy_id.is_empty()
+                || row.expected_proxy_revision.is_some() =>
+        {
+            return Err(conflict());
+        }
+        "custom_proxy"
+            if row.proxy_id.is_empty()
+                || row.endpoint_url.is_none()
+                || row.expected_proxy_revision.is_none() =>
+        {
+            return Err(conflict());
+        }
+        "inherit" | "direct" | "custom_proxy" | "subscription_node" => {}
+        _ => return Err(conflict()),
     }
     if row.is_new {
-        let exists:bool=sqlx::query_scalar("select exists(select 1 from provider_accounts where id=$1) or exists(select 1 from managed_routes where account_id=$1) or exists(select 1 from outbound_proxies where id=$2)").bind(&row.planned_account_id).bind(&row.proxy_id).fetch_one(&mut **tx).await.map_err(unavailable)?;
+        if row.egress_mode == "inherit" || row.route_generation != 1 {
+            return Err(conflict());
+        }
+        let exists: bool = sqlx::query_scalar(
+            "select exists(select 1 from provider_accounts where id=$1) or exists(select 1 from managed_routes where account_id=$1) or ($3='subscription_node' and exists(select 1 from outbound_proxies where id=$2))",
+        ).bind(&row.planned_account_id).bind(&row.proxy_id).bind(&row.egress_mode)
+            .fetch_one(&mut **tx).await.map_err(unavailable)?;
         if exists {
             return Err(conflict());
         }
+    } else if row.egress_mode == "subscription_node" {
+        let valid: bool = sqlx::query_scalar(
+            "select exists(select 1 from provider_accounts a join outbound_proxies p on p.id=a.outbound_proxy_id join managed_routes r on r.account_id=a.id where a.id=$1 and a.provider_kind=$2 and a.enabled and a.managed_egress_required and a.egress_mode='subscription_node' and a.egress_generation=$6 and a.outbound_proxy_url=$3 and p.id=$4 and p.proxy_url=$3 and p.enabled and p.revision=$5 and p.route_generation=$6 and r.proxy_id=p.id and r.generation=$6 and r.current_node=$7 and r.applying_operation_id is null)",
+        ).bind(&row.planned_account_id).bind(&row.provider_kind).bind(&row.endpoint_url)
+            .bind(&row.proxy_id).bind(row.expected_proxy_revision).bind(row.route_generation).bind(&row.node)
+            .fetch_one(&mut **tx).await.map_err(unavailable)?;
+        if !valid {
+            return Err(conflict());
+        }
     } else {
-        let valid:bool=sqlx::query_scalar("select exists(select 1 from provider_accounts a join outbound_proxies p on p.id=a.outbound_proxy_id join managed_routes r on r.account_id=a.id where a.id=$1 and a.provider_kind=$2 and a.enabled and a.managed_egress_required and a.outbound_proxy_url=$3 and p.id=$4 and p.proxy_url=$3 and p.enabled and p.revision=$5 and p.route_generation=$6 and r.proxy_id=p.id and r.generation=$6 and r.current_node=$7 and r.applying_operation_id is null)")
-            .bind(&row.planned_account_id).bind(&row.provider_kind).bind(&row.endpoint_url).bind(&row.proxy_id).bind(row.expected_proxy_revision).bind(row.route_generation).bind(&row.node).fetch_one(&mut **tx).await.map_err(unavailable)?;
+        let proxy_id = (!row.proxy_id.is_empty()).then_some(row.proxy_id.as_str());
+        let valid: bool = sqlx::query_scalar(
+            "select exists(select 1 from provider_accounts a where a.id=$1 and a.provider_kind=$2 and a.enabled and a.egress_mode=$3 and a.egress_generation=$4 and a.outbound_proxy_id is not distinct from $5 and a.outbound_proxy_url is not distinct from $6 and not exists(select 1 from managed_routes r where r.account_id=a.id and r.applying_operation_id is not null))",
+        ).bind(&row.planned_account_id).bind(&row.provider_kind).bind(&row.egress_mode)
+            .bind(row.route_generation).bind(proxy_id).bind(&row.endpoint_url)
+            .fetch_one(&mut **tx).await.map_err(unavailable)?;
+        if !valid {
+            return Err(conflict());
+        }
+    }
+    if row.egress_mode != "subscription_node" && !row.proxy_id.is_empty() {
+        let valid: bool = sqlx::query_scalar(
+            "select exists(select 1 from outbound_proxies p where p.id=$1 and p.enabled and p.revision=$2 and p.proxy_url=$3 and p.route_generation=0)",
+        ).bind(&row.proxy_id).bind(row.expected_proxy_revision).bind(&row.endpoint_url)
+            .fetch_one(&mut **tx).await.map_err(unavailable)?;
         if !valid {
             return Err(conflict());
         }
@@ -235,8 +297,12 @@ impl OAuthOperationStore for PgOAuthOperationStore {
     async fn begin(&self, op: OAuthOperation) -> AdminStoreResult<(OAuthOperation, bool)> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         lock_config(&mut tx).await?;
-        let inserted=sqlx::query("insert into managed_oauth_operations(operation_id,request,owner,planned_account_id,is_new,provider_kind,node,expected_source_revision,proxy_id,expected_proxy_revision,route_generation,endpoint_url,phase,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'preparing',$13) on conflict(operation_id) do nothing")
-            .bind(id(&op.request.operation_id)?).bind(Json(&op.request)).bind(Json(&op.owner)).bind(&op.planned_account_id).bind(op.is_new()).bind(&op.request.provider).bind(Json(&op.node)).bind(signed(op.source_revision)?).bind(&op.proxy_id).bind(op.proxy_revision.map(signed).transpose()?).bind(signed(op.route_generation)?).bind(&op.endpoint).bind(op.expires_at).execute(&mut *tx).await.map_err(unavailable)?.rows_affected()==1;
+        let inserted = sqlx::query("insert into managed_oauth_operations(operation_id,request,owner,planned_account_id,is_new,provider_kind,egress_mode,node,expected_source_revision,proxy_id,expected_proxy_revision,route_generation,endpoint_url,phase,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'preparing',$14) on conflict(operation_id) do nothing")
+            .bind(id(&op.request.operation_id)?).bind(Json(&op.request)).bind(Json(&op.owner))
+            .bind(&op.planned_account_id).bind(op.is_new()).bind(&op.request.provider).bind(&op.egress_mode)
+            .bind(op.node.as_ref().map(Json)).bind(signed(op.source_revision)?).bind(&op.proxy_id)
+            .bind(op.proxy_revision.map(signed).transpose()?).bind(signed(op.route_generation)?)
+            .bind(&op.endpoint).bind(op.expires_at).execute(&mut *tx).await.map_err(unavailable)?.rows_affected() == 1;
         let row = locked(&mut tx, &op.request.operation_id).await?;
         row.check_owner(&op.owner)?;
         if row.request.0 != op.request {
@@ -285,18 +351,40 @@ impl OAuthOperationStore for PgOAuthOperationStore {
         started: AuthorizationStarted,
         observation: RouteObservation,
     ) -> AdminStoreResult<OAuthOperation> {
-        if !observation.success {
-            return Err(conflict());
-        }
+        self.ready_selected(operation_id, owner, started, Some(observation))
+            .await
+    }
+
+    async fn ready_selected(
+        &self,
+        operation_id: &str,
+        owner: &MutationActor,
+        started: AuthorizationStarted,
+        observation: Option<RouteObservation>,
+    ) -> AdminStoreResult<OAuthOperation> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         lock_config(&mut tx).await?;
         let row = locked(&mut tx, operation_id).await?;
         row.check_owner(owner)?;
         validate_frozen(&mut tx, &row).await?;
-        if row.phase != "preparing" || row.endpoint_url.is_none() {
+        if row.phase != "preparing" {
             return Err(conflict());
         }
-        let row:OperationRow=sqlx::query_as("update managed_oauth_operations set phase='pending',flow_id=$2,authorization_url=$3,expires_at=least(expires_at,$4),observation=$5,updated_at=now() where operation_id=$1 returning *").bind(row.operation_id).bind(started.flow_id).bind(started.authorization_url).bind(started.expires_at).bind(Json(observation)).fetch_one(&mut *tx).await.map_err(unavailable)?;
+        if row.egress_mode == "subscription_node" {
+            if row.endpoint_url.is_none()
+                || !observation.as_ref().is_some_and(|value| value.success)
+            {
+                return Err(conflict());
+            }
+        } else if observation.is_some()
+            || (row.egress_mode != "inherit" && row.endpoint_url.is_none())
+        {
+            return Err(conflict());
+        }
+        let row: OperationRow = sqlx::query_as("update managed_oauth_operations set phase='pending',flow_id=$2,authorization_url=$3,expires_at=least(expires_at,$4),observation=$5,updated_at=now() where operation_id=$1 returning *")
+            .bind(row.operation_id).bind(started.flow_id).bind(started.authorization_url)
+            .bind(started.expires_at).bind(observation.as_ref().map(Json))
+            .fetch_one(&mut *tx).await.map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         row.view(false)
     }
@@ -323,7 +411,26 @@ impl OAuthOperationStore for PgOAuthOperationStore {
         owner: &MutationActor,
         reason: &str,
     ) -> AdminStoreResult<()> {
-        sqlx::query("update managed_oauth_operations set phase=case when phase='preparing' then 'failed' else phase end,reason=$3,authorization_url=null,updated_at=now() where operation_id=$1 and owner=$2 and phase in ('preparing','completing')").bind(id(operation_id)?).bind(Json(owner)).bind(reason).execute(&self.pool).await.map_err(unavailable)?;
+        let rejected = matches!(
+            reason,
+            "token_import_rejected"
+                | "login_rejected"
+                | "manual_verification_required"
+                | "credentials_rejected"
+                | "refresh_token_rejected"
+                | "upstream_network_error"
+                | "upstream_rate_limited"
+                | "token_response_invalid"
+                | "login_unavailable"
+        );
+        let reason = if rejected || matches!(reason, "start_failed" | "completion_unknown") {
+            reason
+        } else {
+            "start_failed"
+        };
+        sqlx::query("update managed_oauth_operations set phase=case when phase='preparing' or (phase='completing' and $4 and (flow_id like 'token-import:%' or flow_id like 'account-login:%')) then 'failed' else phase end,reason=$3,authorization_url=null,updated_at=now() where operation_id=$1 and owner=$2 and phase in ('preparing','completing')")
+            .bind(id(operation_id)?).bind(Json(owner)).bind(reason).bind(rejected)
+            .execute(&self.pool).await.map_err(unavailable)?;
         Ok(())
     }
     async fn cancel(
@@ -363,7 +470,8 @@ impl OAuthOperationStore for PgOAuthOperationStore {
         let rows: Vec<(Uuid, String, DateTime<Utc>, String, bool)> = sqlx::query_as(concat!(
             "select o.operation_id, o.planned_account_id, o.expires_at, o.phase, ",
             reservation_has_references!(),
-            " from managed_oauth_operations o where o.is_new and o.phase <> 'completed'
+            " from managed_oauth_operations o where o.egress_mode='subscription_node'
+              and o.is_new and o.phase <> 'completed'
               and o.planned_account_id = any($1)",
         ))
         .bind(account_ids)
@@ -437,7 +545,8 @@ impl OAuthOperationStore for PgOAuthOperationStore {
     ) -> AdminStoreResult<bool> {
         sqlx::query_scalar(concat!(
             "select exists(select 1 from managed_oauth_operations o where operation_id=$1
-             and owner=$2 and is_new and phase in ('failed','cancelled') and not ",
+             and owner=$2 and o.egress_mode='subscription_node' and is_new
+             and phase in ('failed','cancelled') and not ",
             reservation_has_references!(),
             ")",
         ))

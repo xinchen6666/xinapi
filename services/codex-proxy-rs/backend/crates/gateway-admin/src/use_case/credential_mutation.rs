@@ -288,6 +288,38 @@ pub(super) async fn commit_authorization(
     context: &MutationContext,
     resource: &'static str,
 ) -> Result<crate::model::provider_credentials::AuthorizationCommitResult, AdminError> {
+    commit_authorization_internal(accounts, prepared, key, settings, context, resource, None).await
+}
+
+pub(super) async fn commit_authorization_with_login(
+    accounts: &dyn AccountStore,
+    prepared: PreparedAuthorizationCommit,
+    key: crate::model::provider_credentials::AuthorizationReceiptKey,
+    credentials: gateway_core::account::AccountLoginCredentials,
+    context: &MutationContext,
+    resource: &'static str,
+) -> Result<crate::model::provider_credentials::AuthorizationCommitResult, AdminError> {
+    commit_authorization_internal(
+        accounts,
+        prepared,
+        key,
+        None,
+        context,
+        resource,
+        Some(credentials),
+    )
+    .await
+}
+
+async fn commit_authorization_internal(
+    accounts: &dyn AccountStore,
+    prepared: PreparedAuthorizationCommit,
+    key: crate::model::provider_credentials::AuthorizationReceiptKey,
+    settings: Option<crate::model::accounts::AccountImportSettings>,
+    context: &MutationContext,
+    resource: &'static str,
+    login_credentials: Option<gateway_core::account::AccountLoginCredentials>,
+) -> Result<crate::model::provider_credentials::AuthorizationCommitResult, AdminError> {
     if settings.is_some()
         && matches!(
             &prepared.credential,
@@ -302,7 +334,15 @@ pub(super) async fn commit_authorization(
         credential_guard,
         authorization_guard,
     } = prepared.into_commit(settings, key);
-    match accounts.commit_authorization(command, context).await {
+    let outcome = match login_credentials {
+        Some(credentials) => {
+            accounts
+                .commit_login_authorization(command, credentials, context)
+                .await
+        }
+        None => accounts.commit_authorization(command, context).await,
+    };
+    match outcome {
         Ok(result) => {
             if let Some(guard) = credential_guard
                 && result.newly_committed

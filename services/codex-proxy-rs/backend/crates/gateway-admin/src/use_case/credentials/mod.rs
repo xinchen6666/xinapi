@@ -1,7 +1,9 @@
 //! 按 Provider 分派凭据管理服务，组合授权与导入流程
 
+mod egress;
 mod flow;
 mod managed;
+mod selection;
 
 use std::sync::Arc;
 
@@ -17,6 +19,7 @@ pub use flow::ProviderCredentials;
 /// 所有 Provider 共用凭据用例；每次操作从已发布目录冻结自己的管理实现
 pub struct CredentialsService {
     managed: Option<managed::ManagedAuthorizationPorts>,
+    account_egress: Option<egress::SavedAccountEgressPorts>,
     providers: ProviderAdminRegistry,
     accounts: Arc<dyn AccountStore>,
     proxies: Arc<dyn ProxyStore>,
@@ -35,6 +38,7 @@ impl CredentialsService {
     ) -> Self {
         Self {
             managed: None,
+            account_egress: None,
             providers,
             accounts,
             proxies,

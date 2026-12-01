@@ -74,12 +74,35 @@ impl Providers {
     ) -> Result<Self, BootstrapError> {
         let ports = environment.store.provider_ports();
         let upstream_reader = Arc::new(gateway_core::account::UpstreamInfoReader::default());
-        let openai = provider_openai::initialize(
+        let mut openai_builder = provider_openai::OpenAiRuntimeBuilder::new(
             config.with_timezone(environment.timezone),
             ports.clone(),
             upstream_reader.clone(),
-        )
-        .await?;
+        );
+        if let Some(login_credentials) = environment.store.login_credentials() {
+            match (
+                std::env::var_os("CPR_AUTH_WORKER_PYTHON"),
+                std::env::var_os("CPR_AUTH_WORKER_SCRIPT"),
+            ) {
+                (Some(python), Some(script)) if !python.is_empty() && !script.is_empty() => {
+                    openai_builder = openai_builder.with_account_login(
+                        Arc::new(gateway_host::PythonAccountLoginExecutor::new(
+                            PathBuf::from(python),
+                            PathBuf::from(script),
+                        )),
+                        login_credentials,
+                    );
+                }
+                (None, None) => {}
+                _ => {
+                    return Err(gateway_admin::model::AdminError::invalid(
+                        "OpenAI 登录 worker 配置需同时提供解释器与脚本",
+                    )
+                    .into());
+                }
+            }
+        }
+        let openai = openai_builder.initialize().await?;
         environment.host.report_startup_ready("OpenAI Provider");
         let xai = provider_xai::initialize(ports).await?;
         environment.host.report_startup_ready("xAI Provider");
