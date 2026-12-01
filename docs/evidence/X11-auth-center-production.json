@@ -1,0 +1,106 @@
+{
+  "task": "X11 authorization center production rollout",
+  "status": "passed",
+  "production_cutover_completed_at": "2026-12-01T16:32:17.806657+00:00",
+  "timezone_for_human_records": "Asia/Shanghai",
+  "source": {
+    "pull_request": "https://github.com/xinchen6666/xinapi/pull/22",
+    "review_commit": "d80fd96",
+    "main_merge": "c13c7454",
+    "merge_method": "merge",
+    "main_ci": "https://github.com/xinchen6666/xinapi/actions/runs/46684045391",
+    "main_ci_result": "success",
+    "candidate_packaging": "https://github.com/xinchen6666/xinapi/actions/runs/46388433484"
+  },
+  "images": {
+    "new-api": "xinapi/new-api:x11-auth-center-candidate-linux-amd64",
+    "cpr": "xinapi/cpr:x11-auth-center-candidate-linux-amd64"
+  },
+  "platform": "linux/amd64",
+  "database": {
+    "postgres": "18.7",
+    "redis": "8.10.3",
+    "migration_before": 49,
+    "migration_after": 50,
+    "failed_migrations": 0,
+    "original_administrator_count": 1,
+    "original_account_groups": 1,
+    "original_subscription_sources": 1,
+    "upstream_accounts": 0,
+    "managed_routes": 0,
+    "channels": 0,
+    "original_terminal_operations_retained": true
+  },
+  "preservation": {
+    "all_named_data_volumes_retained": true,
+    "original_private_configuration_retained": true,
+    "only_two_image_selector_values_changed": true,
+    "database_and_redis_processes_retained": true,
+    "resource_limits_retained": true,
+    "only_newapi_loopback_port_published": true,
+    "caddy_and_other_container_processes_retained": true,
+    "existing_startup_script_source_applied_on_recreation": true
+  },
+  "runtime_limit_mib": {
+    "new-api": 256,
+    "cpr": 512,
+    "postgres": 256,
+    "redis-newapi": 96,
+    "redis-cpr": 96
+  },
+  "login_key": {
+    "created_in_existing_persistent_data_volume": true,
+    "size_bytes": 32,
+    "mode": "0600",
+    "uid": 10001,
+    "gid": 10001,
+    "key_contents_read_or_exported": false
+  },
+  "available_after_cutover": {
+    "memory_mib": 794,
+    "root_disk_free_gib": 17.09
+  },
+  "browser": {
+    "status": "passed",
+    "checks": [
+      "production HTTPS and initialized setup",
+      "original administrator authenticates against the upgraded service",
+      "HTTPS Secure HttpOnly Strict refresh cookie retained",
+      "live independent authorization route and three entry buttons",
+      "packaged login form explains server credential custody",
+      "existing subscription source is readable through the upgraded BFF",
+      "live mobile authorization route fits the viewport",
+      "actual browser session reports zero page errors"
+    ],
+    "passed": 8,
+    "page_errors": 0,
+    "source": "actual production HTTPS + New API + CPR",
+    "upstream_credentials_submitted": false,
+    "real_upstream_login": "not_run"
+  },
+  "actual_service_behaviors": [
+    "candidate images loaded and CLI executed on target",
+    "CPR migrated persistent database and became ready",
+    "new API status and trusted HTTPS static resources served",
+    "original administrator login and source read",
+    "authorization center shows official login, automatic login and credential import",
+    "empty account state retained",
+    "mobile viewport fits",
+    "zero actual browser page errors"
+  ],
+  "execution_notes": [
+    "First post-cutover metadata assertion found one preexisting configured startup-script bind path applied on container recreation; configured source verified, private volumes and limits retained.",
+    "Initial browser checks encountered page-load timeouts; production HTML and script delivery confirmed. A case-sensitive email-label selector was aligned with the current form before the successful 8-check run."
+  ],
+  "not_run": [
+    "real third-party account authorization",
+    "production model inference because no upstream accounts/channels are configured",
+    "actual Codex/CPA client credential consumption",
+    "long-running team load"
+  ],
+  "next_action": "Account holder completes one private upstream authorization, then configures actual models/channel and member access before first production inference.",
+  "application_restart_count": {
+    "new-api": 0,
+    "cpr": 0
+  }
+}

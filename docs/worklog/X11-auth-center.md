@@ -63,4 +63,17 @@ Rust首轮产品编译定位 `ExposeSecret` 名称导入，修正后通过。Pro
 - 2026-11-30，lead 在独立工作树建立 `task/X11-auth-center-main`。起点为已部署的 `task/X11-account-access`，完整包含当前 `main` 及 ECH、双入口接入、七语和部署记录五笔提交
 - 将授权中心实现和交付记录两笔提交按原顺序移植，全部直接应用。与已验证的授权中心分支相比，产品源码、依赖、迁移及构建配置均保持，原首页工作区保留
 - 集成分支复验：项目文档与凭据检查、15 项既有工具回归、Rustfmt、11 个 Go 文件格式、1,557 个前端文件类型检查、34 个前端文件 lint、52 项前端已有回归及 64 项隔离 HTTPS／CONNECT 登录检查通过。完整构建、实际 BFF 和页面交互沿用前轮对应源码的运行证据
-- [集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)用于面向 `main` 的草稿审阅。源码合入、镜像发行、真实第三方账号与目标 Codex／CPA 客户端使用、生产部署分别安排。
+- [集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)已通过[PR #22](https://github.com/xinchen6666/xinapi/pull/22)普通合入主干。镜像及生产结果见下节；真实第三方账号与目标客户端继续按实际操作记录
+
+## 双镜像与生产切换
+
+- 用户确认本轮普通合入和生产切换；[合并提交](https://github.com/xinchen6666/xinapi/commit/c13c7454c69573f7299d63f24f30974488db643c)与[主干双镜像检查](https://github.com/xinchen6666/xinapi/actions/runs/46684045391)均已读回，检查成功。部署使用对应审阅版本的 `x11-auth-center-candidate-linux-amd64` 双镜像；[候选打包](https://github.com/xinchen6666/xinapi/actions/runs/46388433484)独立完成
+- 2026-12-02 00:32（Asia/Shanghai）完成切换核对。目标机导入两份候选归档，CLI实际返回New API帮助和CPR3.54.2；只修改原私有部署文件的两项应用镜像选择，原项目、全部持久卷、私有模板、Mihomo及小内存限制保持
+- CPR实际执行0049到0050，失败记录零，原卷创建32字节／0600／UID10001登录密钥。管理员1、账号组1、订阅来源1、历史操作终态保留；当前上游账号、路由和渠道均为零，切换时恢复清单为空
+- 原PostgreSQL／Redis进程继续，其他容器及Caddy进程保持，应用重启次数零。核对时可用内存约794MiB、磁盘约17.1GiB；此为即时观测，持续负载继续按业务验证
+- 实际HTTPS浏览器8项通过：管理员登录、安全Cookie、新授权入口与三种接入按钮、加密托管说明表单、既有来源读取、窄屏及页面异常零。[桌面](../evidence/X11-auth-center-production.png)与[窄屏](../evidence/X11-auth-center-production-mobile.png)仅显示公共菜单与当前空态；完整脱敏结果见[生产证据](../evidence/X11-auth-center-production.json)
+- 首次切换后元数据断言发现一处既有只读启动脚本路径在重建时生效；读取原Compose解析结果后确认该路径为已有配置，持久卷／认证／资源保持。首轮浏览器等待超时与邮箱标签大小写差异经私有验证脚本修正，最终8项通过；产品源码保持
+
+## 接手动作
+
+管理员从左侧「账号授权中心」完成私有上游授权，再读取实际可用模型、配置专用渠道ID、授予成员账号组并完成首个生产请求。本轮实际上游凭据提交与模型调用为 `not_run`，Codex／CPA客户端实机消费和持续容量留待实际使用。生产重建后若已有受管账号，按当前路由的原已发布操作恢复出口后再继续成员请求。
