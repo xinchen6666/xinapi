@@ -394,6 +394,13 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 集成分支现场复验通过：`CI_BASE=origin/main python3 -B tools/check_ci.py check`、15 项既有工具回归、Python 登录器语法检查、Rust 1.99.1 的全工作区 Rustfmt、Go 1.26.10 的 11 文件格式检查；Bun 1.4.4 的 1,557 文件类型检查、34 文件 lint 与 52 项已有前端回归均通过。
 - Python 登录器从集成工作树加载代码，复用隔离 HTTPS／CONNECT 测试环境，64 项通过；外部认证使用自造数据。适配轮次未重建完整镜像，真实第三方账户及生产部署分别待安排。详情见[工作日志](worklog/X11-auth-center.md)。
 
+### E044 X11：授权中心生产双镜像切换
+
+- [PR #22](https://github.com/xinchen6666/xinapi/pull/22)按用户确认普通合入 `main`，[主干检查](https://github.com/xinchen6666/xinapi/actions/runs/46684045391)成功。2026-12-02（Asia/Shanghai）生产导入已验证的 `linux/amd64` 候选双镜像，实跑 New API `--help`／CPR `--version`（3.54.2），仅修改两项应用镜像选择并更新相应容器。
+- 实际 PostgreSQL18.7 执行 `0049→0050`，失败记录零；原管理员、账号组、订阅来源、操作终态和空账号／渠道保留。持久卷、密钥与资源限制保持，数据服务／其他容器／Caddy 原进程继续运行。新登录密钥在原卷生成，32字节、0600、UID10001，检查仅读取文件属性。
+- Chromium141／Playwright1.56.1经受信HTTPS完成8项生产检查：原管理员登录、安全Cookie、独立授权页及三入口按钮、加密托管说明表单、原来源读取、窄屏及页面异常零。公开截图：[桌面](evidence/X11-auth-center-production.png)、[窄屏](evidence/X11-auth-center-production-mobile.png)，截图仅含空态与公共菜单。
+- 切换前的受管账号／路由数量为零，恢复清单为空。真实上游凭据提交、模型推理和目标Codex／CPA客户端使用保持 `not_run`。结果与限制见[生产证据](evidence/X11-auth-center-production.json)和[工作日志](worklog/X11-auth-center.md)。
+
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。

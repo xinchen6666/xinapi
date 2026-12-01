@@ -1,8 +1,8 @@
 # 项目进度
 
-目标：[xinchen6666/xinapi](https://github.com/xinchen6666/xinapi)，单机 Docker Compose。更新：2026-11-28（Asia/Shanghai）。**本表是 X 任务的唯一进度来源**；主干收拢与部署状态分别见[交接单](HANDOFF.md)。
+目标：[xinchen6666/xinapi](https://github.com/xinchen6666/xinapi)，单机 Docker Compose。更新：2026-12-02（Asia/Shanghai）。**本表是 X 任务的唯一进度来源**；主干收拢与部署状态分别见[交接单](HANDOFF.md)。
 
-X11 统一账号授权中心已适配当前主干，[集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)保留已部署的 ECH、双入口与七语文案，供草稿 PR 审阅。授权中心功能与既有验证范围见[本轮日志](worklog/X11-auth-center.md)，本轮复验见[验证记录](VALIDATION.md)。主干合入、生产部署、真实第三方账号及目标客户端验证分别安排。
+X11 统一账号授权中心已通过[PR #22](https://github.com/xinchen6666/xinapi/pull/22)普通合入主干并完成生产双镜像切换，`0050`、登录密钥和原数据保留核对通过，实际HTTPS管理员与新页面8项检查通过。生产上游账号／渠道仍为空，下一步由账号持有人私有授权并接续模型和成员首用；详见[日志](worklog/X11-auth-center.md)与[生产证据](evidence/X11-auth-center-production.json)。
 
 | ID | 状态 | 负责人／工作域 | 最近事实或验收入口 |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ X11 统一账号授权中心已适配当前主干，[集成分支](https://githu
 | X08 | done | lead；审核修复已交付 | R1–R9及DNS语义修复完成；61项真实引擎场景、既有回归与[PR CI](https://github.com/xinchen6666/xinapi/actions/runs/45667344429)通过，见 [修复记录](worklog/X08-fix.md)与[E027](VALIDATION.md#e027-x08审核修复复验)；[Draft PR #7](https://github.com/xinchen6666/xinapi/pull/7) 保留修复后审阅入口 |
 | X09 | done | lead；账号绑定与换路已交付 | 41项真实运行场景、既有回归及[PR CI](https://github.com/xinchen6666/xinapi/actions/runs/45690896769)通过；[Draft PR #8](https://github.com/xinchen6666/xinapi/pull/8)保留复审入口，见[X09日志](worklog/X09.md)与[E028](VALIDATION.md#e028-x09账号绑定及换路) |
 | X10 | done | lead；严格出口已交付 | 331次实际请求观测、12项网关场景及124项既有回归通过；165次故障调用的上游／默认出口增量均零，已交付[Draft PR #9](https://github.com/xinchen6666/xinapi/pull/9)，见[X10日志](worklog/X10.md)与[E029](VALIDATION.md#e029-x10严格出口与故障停发) |
-| X11 | done | lead 集成；Web／BFF 子代理验证 | 统一授权中心、弹性出口、AES续登与六格式导出已完成必要运行验证并推送[任务分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center)；PR／主干合入及生产部署留待审阅安排，见[本轮日志](worklog/X11-auth-center.md)。历史证据保留 [E030](VALIDATION.md#e030-x11管理员oauth与回执恢复) |
+| X11 | done | lead 集成、生产切换与浏览器核对 | [PR #22](https://github.com/xinchen6666/xinapi/pull/22)已普通合入主干，双镜像及0050已在生产运行，原数据和私有卷保留，HTTPS8项检查通过；真实上游授权及成员首用接续，见[日志](worklog/X11-auth-center.md)与[证据](evidence/X11-auth-center-production.json)。历史证据保留 [E030](VALIDATION.md#e030-x11管理员oauth与回执恢复) |
 | X12 | done | lead；CPR 引擎／账号、Go BFF、Web | [PR #12](https://github.com/xinchen6666/xinapi/pull/12)经审阅修订以普通合并提交进入主干，主干双镜像成功；管理工作台实测见[工作日志](worklog/X12.md) |
 | X13 | done | lead；成员授权、固定渠道与管理界面 | [PR #13](https://github.com/xinchen6666/xinapi/pull/13)经复审以普通合并提交进入主干，主干双镜像成功；成员授权实际验证见[工作日志](worklog/X13.md) |
 | X14 | done | lead；模型转发、用量事实与联调 | [PR #14](https://github.com/xinchen6666/xinapi/pull/14)经复审以普通合并提交进入主干，主干双镜像成功；真实模型链路与成员用量实测见[工作日志](worklog/X14.md) |
