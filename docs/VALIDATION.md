@@ -394,6 +394,13 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 集成分支现场复验通过：`CI_BASE=origin/main python3 -B tools/check_ci.py check`、15 项既有工具回归、Python 登录器语法检查、Rust 1.99.1 的全工作区 Rustfmt、Go 1.26.10 的 11 文件格式检查；Bun 1.4.4 的 1,557 文件类型检查、34 文件 lint 与 52 项已有前端回归均通过。
 - Python 登录器从集成工作树加载代码，复用隔离 HTTPS／CONNECT 测试环境，64 项通过；外部认证使用自造数据。适配轮次未重建完整镜像，真实第三方账户及生产部署分别待安排。详情见[工作日志](worklog/X11-auth-center.md)。
 
+### E044 X15：首批加载与请求路径优化
+
+- 2026-12-07 UTC，lead 在 `task/X15-first-optimizations` 完成四项优化并适配当前主干。交付 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)，结果与范围见[优化日志](worklog/X15-optimizations.md)。
+- Bun 1.4.5／Rsbuild 2.2.0：1,557 文件类型检查、六文件 lint／格式、43 项已有回归、生产构建通过。真实 React／TanStack Query／i18next 配合 jsdom 与自造响应，验证缓存先展示、七语按需加载、额度／换路／引擎操作的关联刷新和会话隔离。
+- Go 1.26.10 完整应用构建与权限／Origin 回归通过。SQLite 3.50.4、PostgreSQL 18.7、MySQL 8.4.13 以实际查询验证取消、父级期限、五秒上限、有效授权、撤权、成员停用及连接池恢复。
+- 正式测试文件保持原样。验证范围为隔离环境与自造数据；真实浏览器视觉、生产发布与长期负载留待对应阶段。后续变更若涉及加载入口、查询键、授权条件或数据库驱动，需重新核对相关结果。
+
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。

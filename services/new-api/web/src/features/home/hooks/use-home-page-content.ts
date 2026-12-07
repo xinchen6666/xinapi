@@ -32,51 +32,47 @@ const STORAGE_KEY = 'home_page_content'
  * Supports both Markdown/HTML content and iframe URLs
  */
 export function useHomePageContent(): HomePageContentResult {
-  const [content, setContent] = useState<string>('')
-  const [isLoaded, setIsLoaded] = useState(false)
+  const [page, setPage] = useState(() => {
+    try {
+      const cached = localStorage.getItem(STORAGE_KEY)
+      return { content: cached ?? '', isLoaded: cached !== null }
+    } catch {
+      return { content: '', isLoaded: false }
+    }
+  })
 
   useEffect(() => {
     let mounted = true
 
     const loadContent = async () => {
-      // Load from localStorage first for immediate display
-      const cached = localStorage.getItem(STORAGE_KEY)
-      if (cached && mounted) {
-        setContent(cached)
-      }
-
       try {
         const response = await getHomePageContent()
-        const { success, data } = response
-
         if (!mounted) return
 
-        if (success && data) {
-          setContent(data)
-          localStorage.setItem(STORAGE_KEY, data)
-        } else {
-          // Clear content if API returns empty
-          setContent('')
-          localStorage.removeItem(STORAGE_KEY)
+        const content = response.success && response.data ? response.data : ''
+        setPage({ content, isLoaded: true })
+        try {
+          // An empty cached value also makes the default home ready on revisit.
+          localStorage.setItem(STORAGE_KEY, content)
+        } catch {
+          // Storage is optional; the fetched page is already ready to display.
         }
       } catch (error) {
         if (!mounted) return
         handleServerError(error, i18next.t('Failed to load home page content'))
       } finally {
         if (mounted) {
-          setIsLoaded(true)
+          setPage((current) => ({ ...current, isLoaded: true }))
         }
       }
     }
 
-    loadContent()
+    void loadContent()
 
     return () => {
       mounted = false
     }
   }, [])
 
-  const isUrl = isHttpUrl(content)
-
-  return { content, isLoaded, isUrl }
+  return { ...page, isUrl: isHttpUrl(page.content) }
 }

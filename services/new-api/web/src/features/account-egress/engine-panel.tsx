@@ -46,7 +46,9 @@ import {
 } from './console-api'
 
 const noEntries: EngineEntry[] = []
-type SlotAction = { kind: 'stop' | 'reclaim'; id: string }
+type SlotAction =
+  | { kind: 'stop'; id: string; accountId: string }
+  | { kind: 'reclaim'; id: string }
 
 export function EnginePanel(props: { occupantsOnly?: boolean }) {
   const { t, i18n } = useTranslation()
@@ -76,8 +78,58 @@ export function EnginePanel(props: { occupantsOnly?: boolean }) {
     },
     onSuccess: () => setAction(null),
     networkMode: 'always',
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ['account-egress', user?.id] }),
+    onSettled: (_data, _error, item) => {
+      const refreshes = [
+        queryClient.invalidateQueries({
+          queryKey: ['account-egress', user?.id, 'engines', sessionId],
+          exact: true,
+        }),
+      ]
+      if (item.kind === 'stop') {
+        for (const resource of [
+          'account-detail',
+          'managed-route',
+          'route-operation',
+        ]) {
+          refreshes.push(
+            queryClient.invalidateQueries({
+              queryKey: [
+                'account-egress',
+                user?.id,
+                resource,
+                sessionId,
+                item.accountId,
+              ],
+            })
+          )
+        }
+      } else {
+        refreshes.push(
+          queryClient.invalidateQueries({
+            queryKey: [
+              'account-egress',
+              user?.id,
+              'oauth',
+              sessionId,
+              'operations',
+            ],
+            exact: true,
+          }),
+          queryClient.invalidateQueries({
+            queryKey: [
+              'account-egress',
+              user?.id,
+              'oauth',
+              sessionId,
+              'receipt',
+              item.id,
+            ],
+            exact: true,
+          })
+        )
+      }
+      return Promise.all(refreshes)
+    },
     retry: false,
     gcTime: 0,
     meta: { errorToast: false },
@@ -116,7 +168,7 @@ export function EnginePanel(props: { occupantsOnly?: boolean }) {
     if (!canManage) return null
     let item: SlotAction
     if (engine.stoppable && engine.owner?.kind === 'account') {
-      item = { kind: 'stop', id: engine.entry_id }
+      item = { kind: 'stop', id: engine.entry_id, accountId: engine.owner.id }
     } else if (engine.reclaimable && engine.owner?.kind === 'reservation') {
       item = { kind: 'reclaim', id: engine.owner.id }
     } else {
