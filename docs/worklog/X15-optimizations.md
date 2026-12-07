@@ -37,4 +37,8 @@
 
 ## 交付与接续
 
-当前分支为 task/X15-first-optimizations，本地实现与验证已完成，远端同步进行中。原工作区恢复为 main 并保留用户首页、字典和原有文档编辑；本轮源码位于独立任务工作树。下一动作是交付草稿 PR、核对远端结果并收尾本轮临时资源。
+当前分支 `task/X15-first-optimizations` 已推送，审阅入口为 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)。原工作区恢复为 main 并保留用户首页、字典和原有文档编辑；本轮源码位于 `.runtime/first-optimizations/integrated/` 独立任务工作树。
+
+本轮 PostgreSQL／MySQL 验证容器已停止并自动移除；编译缓存、验证二进制、下载包及临时源码展开目录已清理，源码、工具链与供后续开发复用的依赖保留。当前本轮后台构建任务均已结束。
+
+下一动作是审阅 PR 与远端检查；主干合入和生产发布留待后续指令。

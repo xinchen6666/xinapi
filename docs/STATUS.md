@@ -2,6 +2,8 @@
 
 目标：[xinchen6666/xinapi](https://github.com/xinchen6666/xinapi)，单机 Docker Compose。更新：2026-11-28（Asia/Shanghai）。**本表是 X 任务的唯一进度来源**；主干收拢与部署状态分别见[交接单](HANDOFF.md)。
 
+X15 首批优化已完成本地验证并交付 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)：首页缓存提前展示、语言按需加载、工作台定向刷新和成员查询取消传递。详情见[优化日志](worklog/X15-optimizations.md)；主干合入与生产发布留待审阅安排。
+
 X11 统一账号授权中心已适配当前主干，[集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)保留已部署的 ECH、双入口与七语文案，供草稿 PR 审阅。授权中心功能与既有验证范围见[本轮日志](worklog/X11-auth-center.md)，本轮复验见[验证记录](VALIDATION.md)。主干合入、生产部署、真实第三方账号及目标客户端验证分别安排。
 
 | ID | 状态 | 负责人／工作域 | 最近事实或验收入口 |
