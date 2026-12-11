@@ -32,6 +32,7 @@ use crate::{
 
 const ENTITY: &str = "subscription source";
 const MAX_SOURCES: i64 = 128;
+// 按约 8 GiB 主机预算，准入投影占用约 0.8%，保留余量供请求与 Provider 状态使用
 const MAX_ADMISSION_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const ADMISSION_LOAD_SHARDS: usize = 16;
 
