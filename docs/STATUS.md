@@ -2,7 +2,7 @@
 
 目标：[xinchen6666/xinapi](https://github.com/xinchen6666/xinapi)，单机 Docker Compose。更新：2026-11-28（Asia/Shanghai）。**本表是 X 任务的唯一进度来源**；主干收拢与部署状态分别见[交接单](HANDOFF.md)。
 
-X15 受管出口准入路径已加入 Store 精简投影，逐次核对数据库来源 revision 与物理行身份，固定历史连接继续由原密文文档拥有。隔离 PostgreSQL 18.7 的实际发送准入验证与受影响 Rust 检查通过；交付候选见[工作日志](worklog/X15-egress-admission.md)。
+X15 受管出口准入路径已加入 Store 精简投影，逐次核对数据库来源 revision 与物理行身份，固定历史连接继续由原密文文档拥有。隔离 PostgreSQL 18.7 的实际发送准入验证与受影响 Rust 检查通过；交付候选见[Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)与[工作日志](worklog/X15-egress-admission.md)。
 
 [集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)保留已部署的 ECH、双入口与七语文案，供草稿 PR 审阅。授权中心功能与既有验证范围见[本轮日志](worklog/X11-auth-center.md)，本轮复验见[验证记录](VALIDATION.md)。主干合入、生产部署、真实第三方账号及目标客户端验证分别安排。
 

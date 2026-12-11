@@ -2,7 +2,7 @@
 
 ## 当前：X15 首批请求路径与受管出口准入优化
 
-首批首页缓存、七语按需加载、工作台定向刷新和 Go 成员授权查询取消传递位于[Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)，单独等待审阅。CPR 受管出口准入的来源精简投影位于 `task/X15-egress-admission`，执行结果见[工作日志](worklog/X15-egress-admission.md)。
+首批首页缓存、七语按需加载、工作台定向刷新和 Go 成员授权查询取消传递位于[Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)，单独等待审阅。CPR 受管出口准入的来源精简投影位于 `task/X15-egress-admission`，已提交[Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)，执行结果见[工作日志](worklog/X15-egress-admission.md)。
 
 发送路径逐次读取 PostgreSQL 来源行身份，并在来源行稳定时复用只含节点可用状态和历史版本关联的内存投影。revision 或物理行替换后重新读取和认证完整文档；投影预算上限64 MiB。来源文档、连接参数、历史版本和撤权决策仍沿既有持久化合同。
 

@@ -28,4 +28,4 @@
 
 ## 发布与交接
 
-当前分支 `task/X15-egress-admission` 基于当前 `main`，本地代码与隔离行为验证已完成，远端 PR 状态待提交后核对。首批页面与 Go 优化仍独立保存在 Draft PR #24。
+当前分支 `task/X15-egress-admission` 已推送并创建 [Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)，目标 `main`。首批页面与 Go 优化仍独立保存在 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)。
