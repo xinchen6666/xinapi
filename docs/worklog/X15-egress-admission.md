@@ -23,6 +23,8 @@
 - 使用 PostgreSQL 角色执行了 `SELECT revision, xmin::text, ctid::text` 的列权限试验，准入身份查询可用
 - gateway-admin 现有集成入口 399 项通过
 - gateway-store 全量集成入口共529项；Bundle、Pricing、Provider、Proxy 等既有场景执行期间出现失败，整套入口结论记为 partial。专项 PostgreSQL harness 全部通过，正式测试文件保持原样
+- Draft PR #25 的 `changes`、`quality`、`cpr_checks` 状态通过；该工作流覆盖项目脚本检查、CPR Python 语法和 Rust 格式，镜像与 New API 检查按范围跳过，不作为 Rust Clippy 或 Store 回归证据
+- Draft PR #25 的 `changes`、`quality`、`cpr_checks` 通过；远端 CPR 检查覆盖 Python 语法和 Rust 格式，镜像与 New API 检查按路径选择跳过，未执行 Rust Clippy 或 Store 回归
 - 全 workspace 严格 Clippy 到 gateway-plugin-runtime 测试辅助代码时，发现现有 `AdminRuntimePorts` fixture 缺少 `engines` 字段；该测试文件保持原样。gateway-admin 与 gateway-store 受影响 crates Clippy、workspace libraries check 均通过
 - 真实模型上游、订阅端点、生产实例、长期负载与浏览器运行留待各自阶段；本轮覆盖 CPR 发送准入和 Store
 
