@@ -24,10 +24,10 @@
 - gateway-admin 现有集成入口 399 项通过
 - gateway-store 全量集成入口共529项；Bundle、Pricing、Provider、Proxy 等既有场景执行期间出现失败，整套入口结论记为 partial。专项 PostgreSQL harness 全部通过，正式测试文件保持原样
 - Draft PR #25 的 `changes`、`quality`、`cpr_checks` 状态通过；该工作流覆盖项目脚本检查、CPR Python 语法和 Rust 格式，镜像与 New API 检查按范围跳过，不作为 Rust Clippy 或 Store 回归证据
-- Draft PR #25 的 `changes`、`quality`、`cpr_checks` 通过；远端 CPR 检查覆盖 Python 语法和 Rust 格式，镜像与 New API 检查按路径选择跳过，未执行 Rust Clippy 或 Store 回归
+- Draft PR #25 的 `changes`、`quality`、`cpr_checks` 通过；[远端运行](https://github.com/xinchen6666/xinapi/actions/runs/48866371198) 中 CPR 检查覆盖 Python 语法和 Rust 格式，images 与 new-api 检查按变更范围跳过；Rust Clippy 与 Store 回归由本地实测记录
 - 全 workspace 严格 Clippy 到 gateway-plugin-runtime 测试辅助代码时，发现现有 `AdminRuntimePorts` fixture 缺少 `engines` 字段；该测试文件保持原样。gateway-admin 与 gateway-store 受影响 crates Clippy、workspace libraries check 均通过
 - 真实模型上游、订阅端点、生产实例、长期负载与浏览器运行留待各自阶段；本轮覆盖 CPR 发送准入和 Store
 
 ## 发布与交接
 
-当前分支 `task/X15-egress-admission` 已推送并创建 [Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)，目标 `main`。首批页面与 Go 优化仍独立保存在 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)。
+当前分支 `task/X15-egress-admission` 已推送并创建 [Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)，目标 `main`。首批页面与 Go 优化仍独立保存在 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)。PostgreSQL／Redis 验证容器、运行凭据、一次性 harness 和 Cargo 构建缓存已收尾；独立源码工作树保留供审阅与后续接续。
