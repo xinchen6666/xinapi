@@ -1094,6 +1094,8 @@ OpenAI HTTP和WS的出口键包含route_generation；xAI及Host客户端按Outbo
 
 provider_accounts.managed_egress_required独立保存已发布账号的必须出口事实。Store在代理缺失、禁用或损坏时投影为Some(Blocked)，并逐次验证当前账号绑定、启用状态、代理／路由代次、applying状态、来源节点可用性与固定历史版本。Core只定义值和端口；Host在三秒查询预算后核对实际进程、入口身份与取消状态；组合根在Provider启动前安装公共准入能力。
 
+来源准入投影由Store按来源revision与物理行身份缓存，内容仅含节点ID、可用状态和历史版本归属；每次发送读取数据库当前行身份，revision推进或行替换时通过认证解密后的来源文档重建投影，缓存估算预算上限64 MiB。连接事实与来源完整文档继续由认证密文持久化拥有。
+
 Provider和Host实际send之前调用gateway-egress准入，已持有的普通客户端也按账号ID检查后来收紧的要求。HTTP缓存命中、目录分页、OAuth交换／刷新、额度与资料请求均保留完整出口事实。WS握手在排队和拨号后复核；控制队列携带冻结账号／代理并在实际writer前再核对。准入失败返回发送错误并释放相应连接，恢复通过当前持久绑定和真实引擎再次确认；凭据revision继续只用于凭据事务。
 
 ### 专用出口OAuth操作

@@ -394,6 +394,12 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 集成分支现场复验通过：`CI_BASE=origin/main python3 -B tools/check_ci.py check`、15 项既有工具回归、Python 登录器语法检查、Rust 1.99.1 的全工作区 Rustfmt、Go 1.26.10 的 11 文件格式检查；Bun 1.4.4 的 1,557 文件类型检查、34 文件 lint 与 52 项已有前端回归均通过。
 - Python 登录器从集成工作树加载代码，复用隔离 HTTPS／CONNECT 测试环境，64 项通过；外部认证使用自造数据。适配轮次未重建完整镜像，真实第三方账户及生产部署分别待安排。详情见[工作日志](worklog/X11-auth-center.md)。
 
+### E044 X15：受管出口来源准入精简读取
+
+- 2026-12-12 UTC，`task/X15-egress-admission` 在当前 `main` 上调整 `SubscriptionStore` 准入查询，并复用 PostgreSQL 来源 revision 和物理行身份缓存小型投影。连接参数和完整历史继续存于原认证密文文档，schema 与迁移集沿用既有合同，详情见[工作日志](worklog/X15-egress-admission.md)。
+- Rust 1.99.1 受影响 crate 严格 Clippy、workspace 全部 libraries `cargo check`、相关 Rustfmt 和全 workspace 格式通过。Admin 集成入口 399 项通过。
+- PostgreSQL 18.7 自造数据实际调用 `PgSubscriptionStore` 与 `PgManagedEgressState::authorize`，验证缓存命中、历史版本、revision 与物理行身份失效、撤回拒绝、来源缺失、规范 UUID 和并发冷读。角色列权限查询验证 `revision/xmin/ctid` 可读取。
+- Store 529 项集成入口在合规凭据下为525项通过、4项失败。独立重编译原 `main` 后五项候选均复现，其中分组成员查询的出口字段缺项已于当前分支修复，专项回归通过；其余四项沿用当前直连／generation合同表现为旧断言差异。15字节 Redis 口令单项触发长度拒绝，48字节凭据下 Bundle 用例通过。Store 测试源码保持原样。
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。

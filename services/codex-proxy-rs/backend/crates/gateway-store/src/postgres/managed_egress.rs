@@ -71,26 +71,18 @@ impl PgManagedEgressState {
         &self,
         target: &ManagedEgressTarget,
     ) -> Result<(), ManagedEgressDenied> {
-        let document = self
+        let available = self
             .sources
             .as_ref()
             .ok_or(ManagedEgressDenied)?
-            .load(&target.source_id)
+            .node_available(&target.source_id, &target.node_id, &target.version_id)
             .await
             .map_err(|_| ManagedEgressDenied)?;
-        if document.summary.id != target.source_id
-            || !document
-                .nodes
-                .iter()
-                .any(|node| node.id == target.node_id && node.available)
-            || !document
-                .versions
-                .iter()
-                .any(|version| version.id == target.version_id && version.node_id == target.node_id)
-        {
-            return Err(ManagedEgressDenied);
+        if available {
+            Ok(())
+        } else {
+            Err(ManagedEgressDenied)
         }
-        Ok(())
     }
 
     fn authorize_explicit(

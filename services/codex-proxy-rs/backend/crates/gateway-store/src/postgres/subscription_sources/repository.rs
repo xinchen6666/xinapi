@@ -1,6 +1,10 @@
 //! 订阅来源的 PostgreSQL 读写、历史约束与配置审计事务
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    path::PathBuf,
+    sync::Arc,
+};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -17,6 +21,7 @@ use gateway_admin::{
     },
 };
 use sqlx::{PgPool, Postgres, Transaction};
+use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 use super::super::{append_admin_audit_event_in_transaction, bump_config_revision_in_transaction};
@@ -27,10 +32,131 @@ use crate::{
 
 const ENTITY: &str = "subscription source";
 const MAX_SOURCES: i64 = 128;
+// 按约 8 GiB 主机预算，准入投影占用约 0.8%，保留余量供请求与 Provider 状态使用
+const MAX_ADMISSION_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const ADMISSION_LOAD_SHARDS: usize = 16;
+
+struct AdmissionNode {
+    available: bool,
+    versions: BTreeSet<String>,
+}
+
+struct AdmissionProjection {
+    source_id: String,
+    nodes: BTreeMap<String, AdmissionNode>,
+    estimated_bytes: usize,
+}
+
+impl AdmissionProjection {
+    fn from_document(document: &SourceDocument) -> Self {
+        let mut nodes = BTreeMap::<String, AdmissionNode>::new();
+        for node in &document.nodes {
+            let entry = nodes
+                .entry(node.id.clone())
+                .or_insert_with(|| AdmissionNode {
+                    available: false,
+                    versions: BTreeSet::new(),
+                });
+            entry.available |= node.available;
+        }
+        for version in &document.versions {
+            if let Some(node) = nodes.get_mut(&version.node_id) {
+                node.versions.insert(version.id.clone());
+            }
+        }
+        let estimated_bytes = nodes.iter().fold(0usize, |total, (node_id, node)| {
+            total
+                .saturating_add(128)
+                .saturating_add(node_id.len())
+                .saturating_add(node.versions.iter().fold(0usize, |bytes, version_id| {
+                    bytes.saturating_add(128).saturating_add(version_id.len())
+                }))
+        });
+        Self {
+            source_id: document.summary.id.clone(),
+            nodes,
+            estimated_bytes,
+        }
+    }
+
+    fn allows(&self, source_id: &str, node_id: &str, version_id: &str) -> bool {
+        self.source_id == source_id
+            && self
+                .nodes
+                .get(node_id)
+                .is_some_and(|node| node.available && node.versions.contains(version_id))
+    }
+}
+
+#[derive(PartialEq, Eq, sqlx::FromRow)]
+struct SourceIdentity {
+    revision: i64,
+    transaction_id: String,
+    tuple_id: String,
+}
+
+struct CachedAdmissionProjection {
+    identity: SourceIdentity,
+    projection: Arc<AdmissionProjection>,
+    estimated_bytes: usize,
+}
+
+#[derive(Default)]
+struct AdmissionProjectionCache {
+    entries: BTreeMap<Uuid, CachedAdmissionProjection>,
+    insertion_order: VecDeque<Uuid>,
+    estimated_bytes: usize,
+}
+
+impl AdmissionProjectionCache {
+    fn get(&self, id: Uuid, identity: &SourceIdentity) -> Option<Arc<AdmissionProjection>> {
+        self.entries
+            .get(&id)
+            .filter(|entry| entry.identity == *identity)
+            .map(|entry| Arc::clone(&entry.projection))
+    }
+
+    fn insert(&mut self, id: Uuid, identity: SourceIdentity, projection: Arc<AdmissionProjection>) {
+        let estimated_bytes = projection.estimated_bytes;
+        if let Some(previous) = self.entries.remove(&id) {
+            self.estimated_bytes = self
+                .estimated_bytes
+                .saturating_sub(previous.estimated_bytes);
+            self.insertion_order.retain(|source_id| *source_id != id);
+        }
+        if estimated_bytes > MAX_ADMISSION_CACHE_BYTES {
+            return;
+        }
+        while self.estimated_bytes.saturating_add(estimated_bytes) > MAX_ADMISSION_CACHE_BYTES
+            || self.entries.len() >= MAX_SOURCES as usize
+        {
+            let Some(oldest) = self.insertion_order.pop_front() else {
+                break;
+            };
+            if let Some(previous) = self.entries.remove(&oldest) {
+                self.estimated_bytes = self
+                    .estimated_bytes
+                    .saturating_sub(previous.estimated_bytes);
+            }
+        }
+        self.estimated_bytes = self.estimated_bytes.saturating_add(estimated_bytes);
+        self.insertion_order.push_back(id);
+        self.entries.insert(
+            id,
+            CachedAdmissionProjection {
+                identity,
+                projection,
+                estimated_bytes,
+            },
+        );
+    }
+}
 
 pub struct PgSubscriptionStore {
     pool: PgPool,
     encryption: DocumentEncryption,
+    admission_cache: RwLock<AdmissionProjectionCache>,
+    admission_loads: [Mutex<()>; ADMISSION_LOAD_SHARDS],
 }
 
 impl PgSubscriptionStore {
@@ -42,7 +168,86 @@ impl PgSubscriptionStore {
         Ok(Self {
             pool,
             encryption: DocumentEncryption::new(key_path),
+            admission_cache: RwLock::new(AdmissionProjectionCache::default()),
+            admission_loads: std::array::from_fn(|_| Mutex::new(())),
         })
+    }
+
+    async fn source_identity(&self, id: Uuid) -> StoreResult<SourceIdentity> {
+        // 物理行身份同时覆盖同 revision 的文档修复与替换
+        sqlx::query_as::<_, SourceIdentity>(
+            "select revision, xmin::text as transaction_id, ctid::text as tuple_id from subscription_sources where id=$1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|source| postgres_unavailable("read subscription source identity", source))?
+        .ok_or_else(|| StoreError::NotFound {
+            entity: ENTITY,
+            id: id.to_string(),
+            source: None,
+        })
+    }
+
+    async fn source_row(&self, id: Uuid, missing_id: &str) -> StoreResult<SourceRow> {
+        sqlx::query_as::<_, SourceRow>(
+            "select id, revision, name, document, updated_at from subscription_sources where id=$1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|source| postgres_unavailable("load subscription source", source))?
+        .ok_or_else(|| StoreError::NotFound {
+            entity: ENTITY,
+            id: missing_id.to_owned(),
+            source: None,
+        })
+    }
+
+    async fn admission_source_row(
+        &self,
+        id: Uuid,
+        missing_id: &str,
+    ) -> StoreResult<AdmissionSourceRow> {
+        sqlx::query_as::<_, AdmissionSourceRow>(
+            "select id, revision, name, document, updated_at, xmin::text as transaction_id, ctid::text as tuple_id from subscription_sources where id=$1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|source| postgres_unavailable("load subscription source admission facts", source))?
+        .ok_or_else(|| StoreError::NotFound {
+            entity: ENTITY,
+            id: missing_id.to_owned(),
+            source: None,
+        })
+    }
+
+    async fn admission_projection(&self, source_id: Uuid) -> StoreResult<Arc<AdmissionProjection>> {
+        let identity = self.source_identity(source_id).await?;
+        if let Some(projection) = self.admission_cache.read().await.get(source_id, &identity) {
+            return Ok(projection);
+        }
+
+        let shard = usize::from(source_id.as_bytes()[0]) % ADMISSION_LOAD_SHARDS;
+        let _load = self.admission_loads[shard].lock().await;
+        let identity = self.source_identity(source_id).await?;
+        if let Some(projection) = self.admission_cache.read().await.get(source_id, &identity) {
+            return Ok(projection);
+        }
+
+        let source_id_string = source_id.to_string();
+        let (row, identity) = self
+            .admission_source_row(source_id, &source_id_string)
+            .await?
+            .into_source_row();
+        let document = self.decode(row).await?;
+        let projection = Arc::new(AdmissionProjection::from_document(&document));
+        self.admission_cache
+            .write()
+            .await
+            .insert(source_id, identity, Arc::clone(&projection));
+        Ok(projection)
     }
 
     async fn decode(&self, row: SourceRow) -> StoreResult<SourceDocument> {
@@ -231,11 +436,22 @@ impl SubscriptionStore for PgSubscriptionStore {
 
     async fn load(&self, id: &str) -> AdminStoreResult<SourceDocument> {
         let uuid = source_id(id).map_err(store_error)?;
-        let row = sqlx::query_as::<_, SourceRow>("select id, revision, name, document, updated_at from subscription_sources where id = $1")
-            .bind(uuid).fetch_optional(&self.pool).await
-            .map_err(|source| store_error(postgres_unavailable("load subscription source", source)))?
-            .ok_or_else(|| store_error(StoreError::NotFound { entity: ENTITY, id: id.to_owned(), source: None }))?;
+        let row = self.source_row(uuid, id).await.map_err(store_error)?;
         self.decode(row).await.map_err(store_error)
+    }
+
+    async fn node_available(
+        &self,
+        source_id_value: &str,
+        node_id: &str,
+        version_id: &str,
+    ) -> AdminStoreResult<bool> {
+        let source_uuid = source_id(source_id_value).map_err(store_error)?;
+        let projection = self
+            .admission_projection(source_uuid)
+            .await
+            .map_err(store_error)?;
+        Ok(projection.allows(source_id_value, node_id, version_id))
     }
 
     async fn save(
@@ -258,6 +474,35 @@ struct SourceRow {
     name: String,
     document: Vec<u8>,
     updated_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct AdmissionSourceRow {
+    id: Uuid,
+    revision: i64,
+    name: String,
+    document: Vec<u8>,
+    updated_at: DateTime<Utc>,
+    transaction_id: String,
+    tuple_id: String,
+}
+
+impl AdmissionSourceRow {
+    fn into_source_row(self) -> (SourceRow, SourceIdentity) {
+        let identity = SourceIdentity {
+            revision: self.revision,
+            transaction_id: self.transaction_id,
+            tuple_id: self.tuple_id,
+        };
+        let row = SourceRow {
+            id: self.id,
+            revision: self.revision,
+            name: self.name,
+            document: self.document,
+            updated_at: self.updated_at,
+        };
+        (row, identity)
+    }
 }
 
 fn validate_histories(
