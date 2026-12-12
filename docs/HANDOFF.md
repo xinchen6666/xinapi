@@ -6,7 +6,7 @@
 
 发送路径逐次读取 PostgreSQL 来源行身份，并在来源行稳定时复用只含节点可用状态和历史版本关联的内存投影。revision 或物理行替换后重新读取和认证完整文档；投影预算上限64 MiB。来源文档、连接参数、历史版本和撤权决策仍沿既有持久化合同。
 
-Rust 1.99.1 受影响 crate 严格 Clippy、格式检查、workspace library check 和隔离 PostgreSQL 行为 harness 通过。399项 Admin 回归、分组成员专项回归与本轮 Admin 授权用例通过；Store 全量结果525／529，四项既有出口表示断言在原 `main` 复现。当前准入索引估算在4096节点／32768版本模型下降低75%；详见[工作日志](worklog/X15-egress-admission.md)。
+gateway-admin 集成回归本轮399／399通过；gateway-store完整入口525／529通过，四项账号出口与代理既有断言在独立原 `main` 对照也复现。Rust 1.99.1 Strict Clippy、格式、workspace library check及隔离 PostgreSQL harness通过；合成4096节点／32768版本模型的准入索引估算降低75%。远端[Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)已更新至提交 [3c3c1c5](https://github.com/xinchen6666/xinapi/commit/3c3c1c5049051535d0729f739e9a553252a970fe)，CI项目检查成功；PR保持Draft。详情见[工作日志](worklog/X15-egress-admission.md)。
 
 下一步核对 Draft PR、远端 CI 与审阅状态；实际模型出口、生产部署及长期负载沿既有授权安排执行。
 

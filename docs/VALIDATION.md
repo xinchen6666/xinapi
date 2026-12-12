@@ -400,7 +400,8 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - Rust 1.99.1 受影响 crate 严格 Clippy、workspace 全部 libraries `cargo check`、相关 Rustfmt 和全 workspace 格式通过。Admin 集成入口 399 项通过。
 - PostgreSQL 18.7 自造数据实际调用 `PgSubscriptionStore` 与 `PgManagedEgressState::authorize`，验证缓存命中、历史版本、revision 与物理行身份失效、撤回拒绝、来源缺失、规范 UUID 和并发冷读。角色列权限查询验证 `revision/xmin/ctid` 可读取。
 - gateway-store 529项历史全量回归在合规凭据下为525项通过；原 `main` 与修复分支共同复现四项既有出口断言差异。15字节Redis测试口令触发长度拒绝；48字节隔离凭据下Bundle用例通过。授权操作事务持有期间申请同pool来源读取的连接等待风险留待后续事务边界复核
-- 本轮优化的4096节点／32768版本合成输入显示准入索引估算降低75%；缓存替换与预算淘汰锁外释放、128来源上限检查通过。PostgreSQL 18.7 harness 验证热读、撤回／恢复、物理行替换和16路冷读；gateway-admin／gateway-store生产目标严格 Clippy 和格式检查通过，Admin OpenAI授权回归1项通过
+- 本轮优化的4096节点／32768版本合成输入显示准入索引估算下降75%；缓存替换与预算淘汰锁外释放、128来源上限检查通过。PostgreSQL 18.7 harness 验证热读、撤回／恢复、物理行替换和16路冷读；gateway-admin／gateway-store生产目标严格 Clippy、workspace Rust格式检查通过
+- gateway-admin完整入口本轮复跑399／399通过；gateway-store完整入口复跑525／529通过，四项账号出口与代理既有断言再次复现，分组成员聚合场景通过。GitHub Actions 对应远端提交的 `changes`、`quality`、`cpr_checks` 成功；`images`、`new_api_checks` 按路径跳过。PR #25 保持 open/Draft
 
 ## 未来记录模板
 

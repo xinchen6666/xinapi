@@ -48,5 +48,7 @@
 - 锁生命周期：替换和预算淘汰返回旧条目；发布新投影后释放缓存写锁与分片冷读锁，再回收旧投影和完整文档
 - 来源读取：新账号订阅授权的一次来源读取同时提供所选节点与 `source_revision`；已有账号继续从当前受管路由核对来源 revision
 - 实测结果：同一4,096节点／32,768版本合成来源的估算准入索引由6,045,696字节降到1,511,424字节；缓存替换、预算淘汰及128来源上限检查通过。实际 PostgreSQL `PgSubscriptionStore` harness 的热读、历史版本、撤回／恢复、来源精确匹配、物理行替换认证、缺失来源与16路并发冷读通过
-- Admin OpenAI授权现有回归通过：1项执行、398项过滤；Rust 1.99.1 gateway-admin／gateway-store 生产目标严格 Clippy、格式检查及 `check_ci.py` 通过
-- 授权事务持有期间读取来源会从同一pool获取连接，此时序留作后续事务边界复核；本轮保持既有冻结事务合同
+- Admin OpenAI授权既有用例单项通过，gateway-admin 完整集成入口本轮重新执行399项全通过；Rust 1.99.1 gateway-admin／gateway-store生产目标严格 Clippy、Rust workspace格式检查及 `check_ci.py` 通过
+- gateway-store完整集成本轮重新执行：529项中525项通过，四项账号出口／代理既有断言再次失败。`account_proxy_edits_preserve_credentials_and_clear_egress_without_audit_secrets`、`managed_proxies_persist_bind_update_all_accounts_and_protect_stale_tests`、`proxy_account_removal_preserves_settings_and_rejects_changed_bindings`、`proxy_location_is_shared_preserved_cleared_and_removed_with_binding` 在原 `main` 的独立对照中已有相同结果；分组成员聚合用例通过
+- 远端提交 [3c3c1c5](https://github.com/xinchen6666/xinapi/commit/3c3c1c5049051535d0729f739e9a553252a970fe) 已更新 [Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)，维持 open/Draft；本轮 `changes`、`quality`、`cpr_checks` 通过，图像及 New API 检查按路径跳过。远端 GitHub commit 由 GitHub API 写入；本地工作分支保留验证用 commit `96453e7`
+- 授权事务持有期间读取来源会从同一 pool 获取额外连接，此时序留待独立事务边界验证；本轮保持既有冻结事务合同
