@@ -6,7 +6,7 @@
 
 发送路径逐次读取 PostgreSQL 来源行身份，并在来源行稳定时复用只含节点可用状态和历史版本关联的内存投影。revision 或物理行替换后重新读取和认证完整文档；投影预算上限64 MiB。来源文档、连接参数、历史版本和撤权决策仍沿既有持久化合同。
 
-Rust 1.99.1 受影响 crate 严格 Clippy、workspace library check、全 workspace 格式与隔离 PostgreSQL 行为 harness 通过。399 项 Admin 回归通过；Store 全量集成回归部分场景失败，gateway-plugin-runtime 测试辅助的全 workspace Clippy 有缺项，具体见工作日志。
+Rust 1.99.1 受影响 crate 严格 Clippy、workspace library check、全 workspace 格式与隔离 PostgreSQL 行为 harness 通过。399 项 Admin 回归和分组成员专项回归通过；Store 全量结果为525／529通过，四项既有出口表示断言在原 `main` 同样复现，详细对照见工作日志。
 
 下一步核对 Draft PR、远端 CI 与审阅状态；实际模型出口、生产部署及长期负载沿既有授权安排执行。
 

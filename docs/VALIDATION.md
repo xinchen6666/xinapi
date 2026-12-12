@@ -399,8 +399,7 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 2026-12-12 UTC，`task/X15-egress-admission` 在当前 `main` 上调整 `SubscriptionStore` 准入查询，并复用 PostgreSQL 来源 revision 和物理行身份缓存小型投影。连接参数和完整历史继续存于原认证密文文档，schema 与迁移集沿用既有合同，详情见[工作日志](worklog/X15-egress-admission.md)。
 - Rust 1.99.1 受影响 crate 严格 Clippy、workspace 全部 libraries `cargo check`、相关 Rustfmt 和全 workspace 格式通过。Admin 集成入口 399 项通过。
 - PostgreSQL 18.7 自造数据实际调用 `PgSubscriptionStore` 与 `PgManagedEgressState::authorize`，验证缓存命中、历史版本、revision 与物理行身份失效、撤回拒绝、来源缺失、规范 UUID 和并发冷读。角色列权限查询验证 `revision/xmin/ctid` 可读取。
-- Store 529 项全量集成回归出现多项 Bundle／Pricing／Provider／Proxy 场景失败，测试文件保持原样；plugin runtime 的 Clippy 测试辅助存在既有结构体字段缺项。真实模型上游、生产服务与持续负载保持后续验证范围。
-
+- Store 529 项集成入口在合规凭据下为525项通过、4项失败。独立重编译原 `main` 后五项候选均复现，其中分组成员查询的出口字段缺项已于当前分支修复，专项回归通过；其余四项沿用当前直连／generation合同表现为旧断言差异。15字节 Redis 口令单项触发长度拒绝，48字节凭据下 Bundle 用例通过。Store 测试源码保持原样。
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。
