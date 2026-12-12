@@ -95,7 +95,15 @@ impl CredentialsService {
                 {
                     return Err(conflict());
                 }
-                node = Some(route.current.ok_or_else(conflict)?);
+                let current = route.current.ok_or_else(conflict)?;
+                source_revision = ports
+                    .sources
+                    .load(&current.source_id)
+                    .await
+                    .map_err(error)?
+                    .summary
+                    .revision;
+                node = Some(current);
                 proxy_revision = Some(proxy.revision.get());
                 endpoint = Some(proxy.proxy.expose_url().to_owned());
             } else {
@@ -181,6 +189,7 @@ impl CredentialsService {
                     request.source_id = Some(source_id.clone());
                     request.node_id = Some(node_id.clone());
                     let source = ports.sources.load(&source_id).await.map_err(error)?;
+                    source_revision = source.summary.revision;
                     let selected = source
                         .nodes
                         .iter()
@@ -201,15 +210,6 @@ impl CredentialsService {
                     );
                 }
             }
-        }
-        if let Some(node) = &node {
-            source_revision = ports
-                .sources
-                .load(&node.source_id)
-                .await
-                .map_err(error)?
-                .summary
-                .revision;
         }
         Ok(OAuthOperation {
             request,

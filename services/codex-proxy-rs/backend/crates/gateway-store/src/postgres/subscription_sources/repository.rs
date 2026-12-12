@@ -36,39 +36,29 @@ const MAX_SOURCES: i64 = 128;
 const MAX_ADMISSION_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const ADMISSION_LOAD_SHARDS: usize = 16;
 
-struct AdmissionNode {
-    available: bool,
-    versions: BTreeSet<String>,
-}
-
 struct AdmissionProjection {
     source_id: String,
-    nodes: BTreeMap<String, AdmissionNode>,
+    nodes: BTreeMap<String, BTreeSet<String>>,
     estimated_bytes: usize,
 }
 
 impl AdmissionProjection {
     fn from_document(document: &SourceDocument) -> Self {
-        let mut nodes = BTreeMap::<String, AdmissionNode>::new();
-        for node in &document.nodes {
-            let entry = nodes
-                .entry(node.id.clone())
-                .or_insert_with(|| AdmissionNode {
-                    available: false,
-                    versions: BTreeSet::new(),
-                });
-            entry.available |= node.available;
+        let mut nodes = BTreeMap::<String, BTreeSet<String>>::new();
+        // 撤回节点的历史保留在认证文档中，准入投影只索引当前可用节点
+        for node in document.nodes.iter().filter(|node| node.available) {
+            nodes.entry(node.id.clone()).or_default();
         }
         for version in &document.versions {
-            if let Some(node) = nodes.get_mut(&version.node_id) {
-                node.versions.insert(version.id.clone());
+            if let Some(versions) = nodes.get_mut(&version.node_id) {
+                versions.insert(version.id.clone());
             }
         }
-        let estimated_bytes = nodes.iter().fold(0usize, |total, (node_id, node)| {
+        let estimated_bytes = nodes.iter().fold(0usize, |total, (node_id, versions)| {
             total
                 .saturating_add(128)
                 .saturating_add(node_id.len())
-                .saturating_add(node.versions.iter().fold(0usize, |bytes, version_id| {
+                .saturating_add(versions.iter().fold(0usize, |bytes, version_id| {
                     bytes.saturating_add(128).saturating_add(version_id.len())
                 }))
         });
@@ -84,7 +74,7 @@ impl AdmissionProjection {
             && self
                 .nodes
                 .get(node_id)
-                .is_some_and(|node| node.available && node.versions.contains(version_id))
+                .is_some_and(|versions| versions.contains(version_id))
     }
 }
 
@@ -116,16 +106,23 @@ impl AdmissionProjectionCache {
             .map(|entry| Arc::clone(&entry.projection))
     }
 
-    fn insert(&mut self, id: Uuid, identity: SourceIdentity, projection: Arc<AdmissionProjection>) {
+    fn insert(
+        &mut self,
+        id: Uuid,
+        identity: SourceIdentity,
+        projection: Arc<AdmissionProjection>,
+    ) -> Vec<CachedAdmissionProjection> {
+        let mut retired = Vec::new();
         let estimated_bytes = projection.estimated_bytes;
         if let Some(previous) = self.entries.remove(&id) {
             self.estimated_bytes = self
                 .estimated_bytes
                 .saturating_sub(previous.estimated_bytes);
             self.insertion_order.retain(|source_id| *source_id != id);
+            retired.push(previous);
         }
         if estimated_bytes > MAX_ADMISSION_CACHE_BYTES {
-            return;
+            return retired;
         }
         while self.estimated_bytes.saturating_add(estimated_bytes) > MAX_ADMISSION_CACHE_BYTES
             || self.entries.len() >= MAX_SOURCES as usize
@@ -137,6 +134,7 @@ impl AdmissionProjectionCache {
                 self.estimated_bytes = self
                     .estimated_bytes
                     .saturating_sub(previous.estimated_bytes);
+                retired.push(previous);
             }
         }
         self.estimated_bytes = self.estimated_bytes.saturating_add(estimated_bytes);
@@ -149,6 +147,7 @@ impl AdmissionProjectionCache {
                 estimated_bytes,
             },
         );
+        retired
     }
 }
 
@@ -230,7 +229,7 @@ impl PgSubscriptionStore {
         }
 
         let shard = usize::from(source_id.as_bytes()[0]) % ADMISSION_LOAD_SHARDS;
-        let _load = self.admission_loads[shard].lock().await;
+        let load = self.admission_loads[shard].lock().await;
         let identity = self.source_identity(source_id).await?;
         if let Some(projection) = self.admission_cache.read().await.get(source_id, &identity) {
             return Ok(projection);
@@ -243,10 +242,14 @@ impl PgSubscriptionStore {
             .into_source_row();
         let document = self.decode(row).await?;
         let projection = Arc::new(AdmissionProjection::from_document(&document));
-        self.admission_cache
-            .write()
-            .await
-            .insert(source_id, identity, Arc::clone(&projection));
+        let retired =
+            self.admission_cache
+                .write()
+                .await
+                .insert(source_id, identity, Arc::clone(&projection));
+        // 发布后释放分片锁，完整文档与旧投影的析构在缓存锁外完成
+        drop(load);
+        drop(retired);
         Ok(projection)
     }
 
