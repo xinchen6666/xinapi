@@ -1,6 +1,16 @@
 # 当前交接
 
-## 当前：X11 统一账号授权中心与弹性出口
+## 当前：X15 首批请求路径与受管出口准入优化
+
+首批首页缓存、七语按需加载、工作台定向刷新和 Go 成员授权查询取消传递位于[Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)，单独等待审阅。CPR 受管出口准入的来源精简投影位于 `task/X15-egress-admission`，已提交[Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)，执行结果见[工作日志](worklog/X15-egress-admission.md)。
+
+发送路径逐次读取 PostgreSQL 来源行身份，并在来源行稳定时复用只含节点可用状态和历史版本关联的内存投影。revision 或物理行替换后重新读取和认证完整文档；投影预算上限64 MiB。来源文档、连接参数、历史版本和撤权决策仍沿既有持久化合同。
+
+gateway-admin 集成回归本轮399／399通过；gateway-store完整入口525／529通过，四项账号出口与代理既有断言在独立原 `main` 对照也复现。Rust 1.99.1 Strict Clippy、格式、workspace library check及隔离 PostgreSQL harness通过；合成4096节点／32768版本模型的准入索引估算降低75%。远端[Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)已更新至提交 [3c3c1c5](https://github.com/xinchen6666/xinapi/commit/3c3c1c5049051535d0729f739e9a553252a970fe)，CI项目检查成功；PR保持Draft。详情见[工作日志](worklog/X15-egress-admission.md)。
+
+下一步核对 Draft PR、远端 CI 与审阅状态；实际模型出口、生产部署及长期负载沿既有授权安排执行。
+
+## 历史：X11 统一账号授权中心与弹性出口
 
 [授权中心集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)以包含当前 `main` 的已部署账号接入分支为起点，保留 ECH、双入口、七语和部署记录，再接续授权中心两笔提交。产品源码沿用已验证版本，原工作区首页和语言编辑保留。
 
