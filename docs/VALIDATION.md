@@ -398,7 +398,8 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 ### E044 X12：账号组出口事实读取
 
 - 2026-12-13（UTC），lead 使用隔离 PostgreSQL 18.7 临时 schema，应用 CPR 50 个迁移。Prepared original / fixed member queries 各返回两个成员；原版列集缺少 `egress_mode` 与 `egress_generation`，修复版保留两列，并读取到 OpenAI 测试账号 `direct / 1 / direct://` 与 xAI 测试账号 `inherit / 0`。事务已回滚，环境使用自造账号与本地测试凭据。
-- Rust 1.99.1 `cargo fmt --all --check` 通过。定向 `cargo test --locked -p gateway-store --test main postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication -- --exact` 正在依赖同步阶段；GitHub PR CI 结果随后补记。
+- Rust 1.99.1 `cargo fmt --all --check` 通过；根项目链接和凭据检查通过，内部链接 464 项、凭据扫描 8 个变更文件零命中；根项目选择器及文档规则回归 15 项通过。
+- 分支 `task/X12-account-group-read` 已推送，草稿 [PR #26](https://github.com/xinchen6666/xinapi/pull/26) 已创建。对应 [根 CI 运行 49124459467](https://github.com/xinchen6666/xinapi/actions/runs/49124459467) 正在运行，Rust 集成用例仍在本机依赖同步阶段；正式通过状态待 CI 回执。
 
 ## 未来记录模板
 

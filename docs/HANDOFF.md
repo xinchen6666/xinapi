@@ -2,11 +2,11 @@
 
 ## 当前：X12 账号组出口事实读取修订
 
-独立工作树 `task/X12-account-group-read` 从已核实的 `origin/main` 创建，保留根工作区现有首页与语言编辑。Store 成员查询已纳入账号出口模式与代次，PostgreSQL 夹具使用显式 `direct` 出口；项目根 `cpr_checks` 已接入同一组账号组成员查询，且明确检查实际运行一条测试。
+独立工作树 `task/X12-account-group-read` 从已核实的 `origin/main` 创建，保留根工作区现有首页与语言编辑。Store 成员查询已纳入账号出口模式与代次，PostgreSQL 夹具使用显式 `direct` 出口；项目根 `cpr_checks` 已接入同一组账号组成员查询，并明确检查实际运行一条测试。
 
-PostgreSQL 投影对照已在隔离 schema 中完成；本机 Rust 集成用例的依赖获取与 GitHub CI 回执记录在 [X12 补充日志](worklog/X12.md#补充账号组成员出口事实读取)和[验证记录](VALIDATION.md)。
+修复已推送至[草稿 PR #26](https://github.com/xinchen6666/xinapi/pull/26)。根 Actions [运行 49124459467](https://github.com/xinchen6666/xinapi/actions/runs/49124459467) 当前执行；隔离 PostgreSQL 投影对照、本机工具检查与 Rust 依赖同步记录在 [X12 补充日志](worklog/X12.md#补充账号组成员出口事实读取)和[验证记录](VALIDATION.md)。
 
-下一步：收集修复后测试与 Rustfmt 结果，完成源代码和工作流自审，再提交任务分支并回读 PR CI。
+下一步：核对 PR #26 的根 CI 结果与本机定向 Rust 用例，按实际结论更新任务状态。
 
 ## 历史：X11 统一账号授权中心与弹性出口
 

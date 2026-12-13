@@ -17,7 +17,7 @@ X11 统一账号授权中心已适配当前主干，[集成分支](https://githu
 | X09 | done | lead；账号绑定与换路已交付 | 41项真实运行场景、既有回归及[PR CI](https://github.com/xinchen6666/xinapi/actions/runs/45690896769)通过；[Draft PR #8](https://github.com/xinchen6666/xinapi/pull/8)保留复审入口，见[X09日志](worklog/X09.md)与[E028](VALIDATION.md#e028-x09账号绑定及换路) |
 | X10 | done | lead；严格出口已交付 | 331次实际请求观测、12项网关场景及124项既有回归通过；165次故障调用的上游／默认出口增量均零，已交付[Draft PR #9](https://github.com/xinchen6666/xinapi/pull/9)，见[X10日志](worklog/X10.md)与[E029](VALIDATION.md#e029-x10严格出口与故障停发) |
 | X11 | done | lead 集成；Web／BFF 子代理验证 | 统一授权中心、弹性出口、AES续登与六格式导出已完成必要运行验证并推送[任务分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center)；PR／主干合入及生产部署留待审阅安排，见[本轮日志](worklog/X11-auth-center.md)。历史证据保留 [E030](VALIDATION.md#e030-x11管理员oauth与回执恢复) |
-| X12 | in_progress | lead；CPR Store 账号组出口投影补充 | [PR #12](https://github.com/xinchen6666/xinapi/pull/12)已交付；本轮账号组 PostgreSQL 回归与根 CI 接入见[X12 补充日志](worklog/X12.md#补充账号组成员出口事实读取) |
+| X12 | in_progress | lead；CPR Store 账号组出口投影补充 | 主体 [PR #12](https://github.com/xinchen6666/xinapi/pull/12) 已交付；本轮修复在[草稿 PR #26](https://github.com/xinchen6666/xinapi/pull/26)，根 CI 运行见[X12 补充日志](worklog/X12.md#补充账号组成员出口事实读取) |
 | X13 | done | lead；成员授权、固定渠道与管理界面 | [PR #13](https://github.com/xinchen6666/xinapi/pull/13)经复审以普通合并提交进入主干，主干双镜像成功；成员授权实际验证见[工作日志](worklog/X13.md) |
 | X14 | done | lead；模型转发、用量事实与联调 | [PR #14](https://github.com/xinchen6666/xinapi/pull/14)经复审以普通合并提交进入主干，主干双镜像成功；真实模型链路与成员用量实测见[工作日志](worklog/X14.md) |
 | X15 | done | lead；系统集成与受控出口 | [PR #15](https://github.com/xinchen6666/xinapi/pull/15)经复审普通合并入主干；连续业务结果、私网双栈及恢复审计见[工作日志](worklog/X15.md) |
