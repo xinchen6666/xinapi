@@ -46,6 +46,14 @@ async fn groups_aggregate_cross_provider_members_and_key_bindings_without_multip
     .await;
     seed_account(&database.pool, "acct_group_xai", "xai", "xAI Account").await;
     sqlx::query(
+        "update provider_accounts
+         set egress_mode = 'direct', egress_generation = 1, outbound_proxy_url = 'direct://'
+         where id = 'acct_group_openai'",
+    )
+    .execute(&database.pool)
+    .await
+    .expect("set direct account egress facts");
+    sqlx::query(
         "update provider_accounts set concurrency_limit = 4 where id = 'acct_group_openai'",
     )
     .execute(&database.pool)
@@ -142,6 +150,12 @@ async fn groups_aggregate_cross_provider_members_and_key_bindings_without_multip
         .await
         .expect("load current-page group members");
     assert_eq!(members.len(), 2);
+    assert!(
+        members
+            .iter()
+            .any(|member| member.account_id == "acct_group_openai"),
+        "direct-egress account remains in the group member projection"
+    );
     assert_eq!(
         members
             .iter()

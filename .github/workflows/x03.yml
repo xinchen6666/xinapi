@@ -105,7 +105,31 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.cpr == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      CPR_TEST_DATABASE_URL: postgres://cpr_ci_test@127.0.0.1:5432/cpr_ci_test
+      PGPASSWORD: cpr_ci_test
+      RUST_MIN_STACK: '16777216'
+    services:
+      postgres:
+        image: postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1
+        env:
+          POSTGRES_DB: cpr_ci_test
+          POSTGRES_USER: cpr_ci_test
+          POSTGRES_PASSWORD: cpr_ci_test
+          POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cpr_ci_test -d cpr_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -115,6 +139,16 @@ jobs:
       - name: Check CPR Rust formatting
         working-directory: services/codex-proxy-rs/backend
         run: cargo fmt --all --check
+      - name: Check CPR account group PostgreSQL projection
+        working-directory: services/codex-proxy-rs/backend
+        run: |
+          set -euo pipefail
+          test_log="$RUNNER_TEMP/cpr-account-group-postgres.log"
+          cargo test --locked -p gateway-store --test main \
+            postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication \
+            -- --exact | tee "$test_log"
+          grep -Fxq 'running 1 test' "$test_log"
+          grep -Eq '^test result: ok\. 1 passed; 0 failed;' "$test_log"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         if: needs.changes.outputs.cpr_web == 'true'
         with:

@@ -1,6 +1,14 @@
 # 当前交接
 
-## 当前：X11 统一账号授权中心与弹性出口
+## 当前：X12 账号组出口事实读取修订
+
+独立工作树 `task/X12-account-group-read` 从已核实的 `origin/main` 创建，保留根工作区现有首页与语言编辑。Store 成员查询已纳入账号出口模式与代次，PostgreSQL 夹具使用显式 `direct` 出口；项目根 `cpr_checks` 已接入同一组账号组成员查询，并明确检查实际运行一条测试。
+
+修复已推送至[草稿 PR #26](https://github.com/xinchen6666/xinapi/pull/26)。对应 [根 CI 运行 49124724626](https://github.com/xinchen6666/xinapi/actions/runs/49124724626) 的质量、New API 权限和 CPR 作业全部成功；账号组 PostgreSQL 用例实际执行 1 条并通过。完整证据见 [X12 补充日志](worklog/X12.md#补充账号组成员出口事实读取)与[验证记录](VALIDATION.md)。
+
+下一步：维护者审阅并处理 PR #26；任务分支与本地隔离环境按工作日志记录保留状态。
+
+## 历史：X11 统一账号授权中心与弹性出口
 
 [授权中心集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)以包含当前 `main` 的已部署账号接入分支为起点，保留 ECH、双入口、七语和部署记录，再接续授权中心两笔提交。产品源码沿用已验证版本，原工作区首页和语言编辑保留。
 
