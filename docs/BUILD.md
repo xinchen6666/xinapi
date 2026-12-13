@@ -6,7 +6,7 @@
 
 [工作流](../.github/workflows/x03.yml)分三种场景：
 
-- **面向 `main` 的 PR**：检查项目文档链接和变更中的凭据特征；按变更范围运行 New API 权限回归、对应前端的类型检查、CPR Rust 格式检查及 Compose 配置解析。
+- **面向 `main` 的 PR**：检查项目文档链接和变更中的凭据特征；按变更范围运行 New API 权限回归、CPR Rust 格式及账号组 PostgreSQL 投影用例、对应前端类型检查与 Compose 配置解析。
 - **推送到 `main`**：构建受影响的应用镜像，执行 New API `--help` 或 CPR `--version`。纯文档变更执行项目检查即可。
 - **手动运行**：构建两套应用镜像并执行相同 CLI 检查。镜像在 GitHub 托管 runner 上本地加载，发行与部署另行安排。
 

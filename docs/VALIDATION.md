@@ -26,6 +26,7 @@
 | V18 公网与浏览器 | X15 | 每账号双栈观测符合预期；漂移可报告/停发；授权浏览器与服务端路径分别测量，不能仅验服务器 |
 | V19 恢复 | X17 | 数据库/秘密/配置恢复后绑定、成员权限和版本一致；升级失败可恢复已知版本 |
 | V20 交付 | X16、X18 | 启动说明可复现、内部管理端口不公开、制品版本可核验、许可与修改信息随交付提供 |
+| V21 账号组出口读取 | X12 | `load_account_group_members` 可解码显式 `direct` 出口模式与代次，并由真实 PostgreSQL 回归及根 CI 定向用例覆盖 |
 
 这些是未来验收项，当前均为 `not_run`，不是“测试失败”。每个测试记录应注明模拟或真实环境、提交版本、观察到的结果与未覆盖范围。
 
@@ -393,6 +394,11 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 2026-11-30，lead 在 `task/X11-auth-center-main` 以包含当前 `main` 的 `task/X11-account-access` 为起点移植授权中心两笔提交。适配前后产品源码、依赖、迁移与构建配置保持，因此沿用 E042 的完整构建、BFF 和浏览器证据。
 - 集成分支现场复验通过：`CI_BASE=origin/main python3 -B tools/check_ci.py check`、15 项既有工具回归、Python 登录器语法检查、Rust 1.99.1 的全工作区 Rustfmt、Go 1.26.10 的 11 文件格式检查；Bun 1.4.4 的 1,557 文件类型检查、34 文件 lint 与 52 项已有前端回归均通过。
 - Python 登录器从集成工作树加载代码，复用隔离 HTTPS／CONNECT 测试环境，64 项通过；外部认证使用自造数据。适配轮次未重建完整镜像，真实第三方账户及生产部署分别待安排。详情见[工作日志](worklog/X11-auth-center.md)。
+
+### E044 X12：账号组出口事实读取
+
+- 2026-12-13（UTC），lead 使用隔离 PostgreSQL 18.7 临时 schema，应用 CPR 50 个迁移。Prepared original / fixed member queries 各返回两个成员；原版列集缺少 `egress_mode` 与 `egress_generation`，修复版保留两列，并读取到 OpenAI 测试账号 `direct / 1 / direct://` 与 xAI 测试账号 `inherit / 0`。事务已回滚，环境使用自造账号与本地测试凭据。
+- Rust 1.99.1 `cargo fmt --all --check` 通过。定向 `cargo test --locked -p gateway-store --test main postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication -- --exact` 正在依赖同步阶段；GitHub PR CI 结果随后补记。
 
 ## 未来记录模板
 

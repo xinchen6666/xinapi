@@ -1,6 +1,14 @@
 # 当前交接
 
-## 当前：X11 统一账号授权中心与弹性出口
+## 当前：X12 账号组出口事实读取修订
+
+独立工作树 `task/X12-account-group-read` 从已核实的 `origin/main` 创建，保留根工作区现有首页与语言编辑。Store 成员查询已纳入账号出口模式与代次，PostgreSQL 夹具使用显式 `direct` 出口；项目根 `cpr_checks` 已接入同一组账号组成员查询，且明确检查实际运行一条测试。
+
+PostgreSQL 投影对照已在隔离 schema 中完成；本机 Rust 集成用例的依赖获取与 GitHub CI 回执记录在 [X12 补充日志](worklog/X12.md#补充账号组成员出口事实读取)和[验证记录](VALIDATION.md)。
+
+下一步：收集修复后测试与 Rustfmt 结果，完成源代码和工作流自审，再提交任务分支并回读 PR CI。
+
+## 历史：X11 统一账号授权中心与弹性出口
 
 [授权中心集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)以包含当前 `main` 的已部署账号接入分支为起点，保留 ECH、双入口、七语和部署记录，再接续授权中心两笔提交。产品源码沿用已验证版本，原工作区首页和语言编辑保留。
 
