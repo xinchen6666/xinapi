@@ -20,7 +20,7 @@ use gateway_admin::{
         subscription_sources::SubscriptionStore,
     },
 };
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
@@ -79,8 +79,9 @@ impl AdmissionProjection {
 }
 
 #[derive(PartialEq, Eq, sqlx::FromRow)]
-struct SourceIdentity {
-    revision: i64,
+pub(in crate::postgres) struct SourceIdentity {
+    id: Uuid,
+    pub(in crate::postgres) revision: i64,
     transaction_id: String,
     tuple_id: String,
 }
@@ -172,13 +173,13 @@ impl PgSubscriptionStore {
         })
     }
 
-    async fn source_identity(&self, id: Uuid) -> StoreResult<SourceIdentity> {
+    async fn source_identity(conn: &mut PgConnection, id: Uuid) -> StoreResult<SourceIdentity> {
         // 物理行身份同时覆盖同 revision 的文档修复与替换
         sqlx::query_as::<_, SourceIdentity>(
-            "select revision, xmin::text as transaction_id, ctid::text as tuple_id from subscription_sources where id=$1",
+            "select id, revision, xmin::text as transaction_id, ctid::text as tuple_id from subscription_sources where id=$1",
         )
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(conn)
         .await
         .map_err(|source| postgres_unavailable("read subscription source identity", source))?
         .ok_or_else(|| StoreError::NotFound {
@@ -204,53 +205,90 @@ impl PgSubscriptionStore {
     }
 
     async fn admission_source_row(
-        &self,
+        conn: &mut PgConnection,
         id: Uuid,
-        missing_id: &str,
     ) -> StoreResult<AdmissionSourceRow> {
         sqlx::query_as::<_, AdmissionSourceRow>(
             "select id, revision, name, document, updated_at, xmin::text as transaction_id, ctid::text as tuple_id from subscription_sources where id=$1",
         )
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(conn)
         .await
         .map_err(|source| postgres_unavailable("load subscription source admission facts", source))?
         .ok_or_else(|| StoreError::NotFound {
             entity: ENTITY,
-            id: missing_id.to_owned(),
+            id: id.to_string(),
             source: None,
         })
     }
 
-    async fn admission_projection(&self, source_id: Uuid) -> StoreResult<Arc<AdmissionProjection>> {
-        let identity = self.source_identity(source_id).await?;
-        if let Some(projection) = self.admission_cache.read().await.get(source_id, &identity) {
-            return Ok(projection);
-        }
-
+    async fn admission_projection(
+        &self,
+        source_id: Uuid,
+        frozen: Option<(&mut PgConnection, SourceIdentity)>,
+    ) -> StoreResult<Arc<AdmissionProjection>> {
         let shard = usize::from(source_id.as_bytes()[0]) % ADMISSION_LOAD_SHARDS;
-        let load = self.admission_loads[shard].lock().await;
-        let identity = self.source_identity(source_id).await?;
-        if let Some(projection) = self.admission_cache.read().await.get(source_id, &identity) {
-            return Ok(projection);
-        }
-
-        let source_id_string = source_id.to_string();
-        let (row, identity) = self
-            .admission_source_row(source_id, &source_id_string)
-            .await?
-            .into_source_row();
-        let document = self.decode(row).await?;
+        let lock = &self.admission_loads[shard];
+        // 两条路径均先取得连接再进入分片锁，避免持锁期间排队借用连接
+        let (load, row) = if let Some((conn, identity)) = frozen {
+            // 授权事务持有来源行共享锁，等待期间可以复用已校验的行身份
+            if let Some(projection) = self.admission_cache.read().await.get(source_id, &identity) {
+                return Ok(projection);
+            }
+            let load = lock.lock().await;
+            if let Some(projection) = self.admission_cache.read().await.get(source_id, &identity) {
+                return Ok(projection);
+            }
+            (load, Self::admission_source_row(conn, source_id).await?)
+        } else {
+            loop {
+                let mut conn = self.pool.acquire().await.map_err(|source| {
+                    postgres_unavailable("acquire subscription admission connection", source)
+                })?;
+                let identity = Self::source_identity(&mut conn, source_id).await?;
+                // 缓存检查与尝试占用分片之间保留读锁，防止其他请求刚好发布同一条目
+                let try_load = {
+                    let cache = self.admission_cache.read().await;
+                    if let Some(projection) = cache.get(source_id, &identity) {
+                        return Ok(projection);
+                    }
+                    lock.try_lock()
+                };
+                let Ok(load) = try_load else {
+                    // 普通读取在等待同一分片时归还连接，唤醒后按当前行重新判断
+                    drop(conn);
+                    drop(lock.lock().await);
+                    continue;
+                };
+                break (
+                    load,
+                    Self::admission_source_row(&mut conn, source_id).await?,
+                );
+            }
+        };
+        let document = self.decode(row.source).await?;
         let projection = Arc::new(AdmissionProjection::from_document(&document));
-        let retired =
-            self.admission_cache
-                .write()
-                .await
-                .insert(source_id, identity, Arc::clone(&projection));
+        let retired = self.admission_cache.write().await.insert(
+            source_id,
+            row.identity,
+            Arc::clone(&projection),
+        );
         // 发布后释放分片锁，完整文档与旧投影的析构在缓存锁外完成
         drop(load);
         drop(retired);
         Ok(projection)
+    }
+
+    pub(in crate::postgres) async fn frozen_node_available(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        identity: SourceIdentity,
+        target: &gateway_core::account::ManagedEgressTarget,
+    ) -> StoreResult<bool> {
+        let projection = self
+            .admission_projection(identity.id, Some((tx, identity)))
+            .await?;
+        Ok(projection.allows(&target.source_id, &target.node_id, &target.version_id))
     }
 
     async fn decode(&self, row: SourceRow) -> StoreResult<SourceDocument> {
@@ -451,7 +489,7 @@ impl SubscriptionStore for PgSubscriptionStore {
     ) -> AdminStoreResult<bool> {
         let source_uuid = source_id(source_id_value).map_err(store_error)?;
         let projection = self
-            .admission_projection(source_uuid)
+            .admission_projection(source_uuid, None)
             .await
             .map_err(store_error)?;
         Ok(projection.allows(source_id_value, node_id, version_id))
@@ -481,31 +519,10 @@ struct SourceRow {
 
 #[derive(sqlx::FromRow)]
 struct AdmissionSourceRow {
-    id: Uuid,
-    revision: i64,
-    name: String,
-    document: Vec<u8>,
-    updated_at: DateTime<Utc>,
-    transaction_id: String,
-    tuple_id: String,
-}
-
-impl AdmissionSourceRow {
-    fn into_source_row(self) -> (SourceRow, SourceIdentity) {
-        let identity = SourceIdentity {
-            revision: self.revision,
-            transaction_id: self.transaction_id,
-            tuple_id: self.tuple_id,
-        };
-        let row = SourceRow {
-            id: self.id,
-            revision: self.revision,
-            name: self.name,
-            document: self.document,
-            updated_at: self.updated_at,
-        };
-        (row, identity)
-    }
+    #[sqlx(flatten)]
+    source: SourceRow,
+    #[sqlx(flatten)]
+    identity: SourceIdentity,
 }
 
 fn validate_histories(

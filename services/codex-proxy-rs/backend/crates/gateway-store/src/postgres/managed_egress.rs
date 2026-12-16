@@ -14,12 +14,28 @@ use gateway_core::account::{
     ManagedEgressDenied, ManagedEgressRequirement, ManagedEgressState, ManagedEgressTarget,
     OutboundProxy,
 };
-use sqlx::{PgPool, types::Json};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, pool::PoolConnection, types::Json};
+
+use super::PgSubscriptionStore;
 
 #[derive(Clone)]
 pub struct PgManagedEgressState {
     pool: PgPool,
-    sources: Option<Arc<dyn SubscriptionStore>>,
+    sources: Option<Arc<PgSubscriptionStore>>,
+}
+
+// 取消等待行锁的查询时，让 SQLx 关闭连接，避免连接槽一直等到服务端锁超时
+struct AdmissionRead {
+    connection: PoolConnection<Postgres>,
+    finished: bool,
+}
+
+impl Drop for AdmissionRead {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.connection.close_on_drop();
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -42,7 +58,7 @@ struct AccountFacts {
 
 impl PgManagedEgressState {
     #[must_use]
-    pub fn new(pool: PgPool, sources: Option<Arc<dyn SubscriptionStore>>) -> Self {
+    pub fn new(pool: PgPool, sources: Option<Arc<PgSubscriptionStore>>) -> Self {
         Self { pool, sources }
     }
 
@@ -160,10 +176,29 @@ impl PgManagedEgressState {
         proxy: &OutboundProxy,
     ) -> Result<Option<ManagedEgressTarget>, ManagedEgressDenied> {
         proxy.ensure_sendable()?;
-        let mut tx = self.pool.begin().await.map_err(|_| ManagedEgressDenied)?;
+        let operation_id = uuid::Uuid::parse_str(operation_id).map_err(|_| ManagedEgressDenied)?;
+        let mut read = AdmissionRead {
+            connection: self.pool.acquire().await.map_err(|_| ManagedEgressDenied)?,
+            finished: false,
+        };
+        let result = self
+            .read_operation_selection(&mut read.connection, operation_id, account_id, proxy)
+            .await;
+        read.finished = true;
+        result
+    }
+
+    async fn read_operation_selection(
+        &self,
+        conn: &mut PgConnection,
+        operation_id: uuid::Uuid,
+        account_id: &str,
+        proxy: &OutboundProxy,
+    ) -> Result<Option<ManagedEgressTarget>, ManagedEgressDenied> {
+        let mut tx = conn.begin().await.map_err(|_| ManagedEgressDenied)?;
         let row: super::oauth_operations::OperationRow =
             sqlx::query_as("select * from managed_oauth_operations where operation_id=$1")
-                .bind(uuid::Uuid::parse_str(operation_id).map_err(|_| ManagedEgressDenied)?)
+                .bind(operation_id)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(|_| ManagedEgressDenied)?
@@ -175,7 +210,7 @@ impl PgManagedEgressState {
         {
             return Err(ManagedEgressDenied);
         }
-        super::oauth_operations::validate_frozen(&mut tx, &row)
+        let frozen = super::oauth_operations::validate_frozen(&mut tx, &row)
             .await
             .map_err(|_| ManagedEgressDenied)?;
         match row.egress_mode.as_str() {
@@ -198,7 +233,17 @@ impl PgManagedEgressState {
             node_id: node.node_id.clone(),
             version_id: node.version_id.clone(),
         };
-        self.source_available(&target).await?;
+        let available = self
+            .sources
+            .as_ref()
+            .ok_or(ManagedEgressDenied)?
+            .frozen_node_available(&mut tx, frozen.ok_or(ManagedEgressDenied)?, &target)
+            .await
+            .map_err(|_| ManagedEgressDenied)?;
+        if !available {
+            return Err(ManagedEgressDenied);
+        }
+        tx.commit().await.map_err(|_| ManagedEgressDenied)?;
         Ok(Some(target))
     }
 
