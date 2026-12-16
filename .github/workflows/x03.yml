@@ -26,7 +26,7 @@ jobs:
       compose: ${{ steps.paths.outputs.compose }}
       images: ${{ steps.paths.outputs.images }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -105,9 +105,33 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.cpr == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      CPR_TEST_DATABASE_URL: postgres://cpr_ci_test@127.0.0.1:5432/cpr_ci_test
+      PGPASSWORD: cpr_ci_test
+      RUST_MIN_STACK: '16777216'
+    services:
+      postgres:
+        image: postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1
+        env:
+          POSTGRES_DB: cpr_ci_test
+          POSTGRES_USER: cpr_ci_test
+          POSTGRES_PASSWORD: cpr_ci_test
+          POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cpr_ci_test -d cpr_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Check authentication helper Python syntax
@@ -115,6 +139,25 @@ jobs:
       - name: Check CPR Rust formatting
         working-directory: services/codex-proxy-rs/backend
         run: cargo fmt --all --check
+      - name: Check CPR account projections and proxy changes in PostgreSQL
+        working-directory: services/codex-proxy-rs/backend
+        run: |
+          set -euo pipefail
+          tests=(
+            postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication
+            postgres::account_groups::group_pages_preserve_members_across_account_egress_modes
+            postgres::provider_accounts::account_proxy_edits_switch_to_direct_and_preserve_credentials_without_audit_secrets
+            postgres::proxies::proxy_location_is_shared_preserved_cleared_and_removed_with_binding
+            postgres::proxies::proxy_account_removal_preserves_settings_and_rejects_changed_bindings
+            postgres::proxies::managed_proxies_persist_bind_update_all_accounts_and_protect_stale_tests
+          )
+          for test_name in "${tests[@]}"; do
+            test_log="$RUNNER_TEMP/${test_name##*::}.log"
+            cargo test --locked -p gateway-store --test main "$test_name" -- --exact | tee "$test_log"
+            grep -Fxq 'running 1 test' "$test_log"
+            grep -Fq 'test result: ok. 1 passed; 0 failed;' "$test_log"
+            grep -Fxq "test $test_name ... ok" "$test_log"
+          done
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         if: needs.changes.outputs.cpr_web == 'true'
         with:
@@ -141,7 +184,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f

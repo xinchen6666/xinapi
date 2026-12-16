@@ -1,6 +1,23 @@
 # 当前交接
 
-## 当前：X11 统一账号授权中心与弹性出口
+## 当前 X12 账号摘要与四种出口
+
+[PR #26](https://github.com/xinchen6666/xinapi/pull/26) 补齐组成员查询的出口模式和代次。[PR #27](https://github.com/xinchen6666/xinapi/pull/27) 包含 #26 的提交，让账号列表、详情、管理分页和组成员共用摘要字段。两份草稿都以 `main` 为目标。建议先审阅 #26，再看 [#27 的增量](https://github.com/xinchen6666/xinapi/compare/task/X12-account-group-read...task/X12-account-projections)。实际结果见 [X12 日志](worklog/X12.md#账号摘要共用字段与四种出口回归) 和 [V21 证据](VALIDATION.md#e045-x12-共用账号摘要与出口回归)。
+
+- 管理员主动解绑单个账号后，该账号使用显式直连。删除共享代理后，原自定义代理账号保持停发，管理员需为账号重新选择出口。为账号切换出口时留意当前出口代次和绑定。
+- X17 由所有者选定演练主机、目标版本和维护窗口。按[部署说明](DEPLOYMENT.md#日常操作与故障判断)安排维护，保留原配置、密钥和数据卷。演练时核对成员授权、账号组、路由代次、授权回执及 JSON、SSE、WSS 终态，记录服务中断时长。
+- [既有轻负载观测](worklog/X08-fix.md#真实资源观测)中，两个引擎合计 RSS 约 87.28 MiB。容器默认 1 GiB、2 CPU、256 PID 由 CPR 和子进程共享。调整容量前需确认成员数、账号数、峰值并发与客户端类型，按实际请求组合复测。四实例和持续负载仍待验证。
+- [X18 交接说明](RELEASE.md#3-许可与正式交付边界)适用于既有候选。交付新版本时由所有者选择内部交接或公开分发，确认目标平台、同版源码和许可材料。部署、真实账号及公网节点验证分别授权，浏览器与服务端出口分别记录。
+
+## 历史 X12 账号组出口事实读取修订
+
+独立工作树 `task/X12-account-group-read` 从已核实的 `origin/main` 创建，保留根工作区现有首页与语言编辑。Store 成员查询已纳入账号出口模式与代次，PostgreSQL 夹具使用显式 `direct` 出口；项目根 `cpr_checks` 已接入同一组账号组成员查询，并明确检查实际运行一条测试。
+
+修复已推送至[草稿 PR #26](https://github.com/xinchen6666/xinapi/pull/26)。对应 [根 CI 运行 49124724626](https://github.com/xinchen6666/xinapi/actions/runs/49124724626) 的质量、New API 权限和 CPR 作业全部成功；账号组 PostgreSQL 用例实际执行 1 条并通过。完整证据见 [X12 补充日志](worklog/X12.md#补充账号组成员出口事实读取)与[验证记录](VALIDATION.md)。
+
+下一步：维护者审阅并处理 PR #26；任务分支与本地隔离环境按工作日志记录保留状态。
+
+## 历史：X11 统一账号授权中心与弹性出口
 
 [授权中心集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)以包含当前 `main` 的已部署账号接入分支为起点，保留 ECH、双入口、七语和部署记录，再接续授权中心两笔提交。产品源码沿用已验证版本，原工作区首页和语言编辑保留。
 

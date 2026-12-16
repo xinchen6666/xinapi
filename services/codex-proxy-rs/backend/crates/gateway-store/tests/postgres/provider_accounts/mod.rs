@@ -1330,7 +1330,7 @@ async fn terminal_admin_mutations_keep_revision_account_and_audit_atomic() {
 }
 
 #[tokio::test]
-async fn account_proxy_edits_preserve_credentials_and_clear_egress_without_audit_secrets() {
+async fn account_proxy_edits_switch_to_direct_and_preserve_credentials_without_audit_secrets() {
     let Some(database) = TestDatabase::create("account_proxy").await else {
         return;
     };
@@ -1388,6 +1388,15 @@ async fn account_proxy_edits_preserve_credentials_and_clear_egress_without_audit
         .await
         .unwrap();
     assert_eq!(read().await.1, 1);
+    let saved = repository
+        .load_provider_account("acct_proxy")
+        .await
+        .unwrap()
+        .unwrap()
+        .summary;
+    assert_eq!(saved.outbound_proxy_id.as_deref(), Some("proxy_next"));
+    let saved_generation = saved.outbound_proxy.unwrap().route_generation();
+    assert!(saved_generation > 0);
     store
         .update_account(
             UpdateAccount {
@@ -1398,7 +1407,18 @@ async fn account_proxy_edits_preserve_credentials_and_clear_egress_without_audit
         )
         .await
         .unwrap();
-    assert_eq!(read().await, (None, 1));
+    // 显式直连清除代理绑定，保留直连标记以区分继承出口
+    assert_eq!(read().await, (Some("direct://".to_owned()), 1));
+    let direct = repository
+        .load_provider_account("acct_proxy")
+        .await
+        .unwrap()
+        .unwrap()
+        .summary;
+    assert!(direct.outbound_proxy_id.is_none());
+    let proxy = direct.outbound_proxy.expect("explicit direct selection");
+    assert!(proxy.is_direct());
+    assert_eq!(proxy.route_generation(), saved_generation + 1);
     let audits: Vec<serde_json::Value> =
         sqlx::query_scalar("select to_jsonb(a) from admin_audit_events a")
             .fetch_all(&database.pool)
