@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,7 +42,7 @@ type userRequestExample struct {
 	Endpoint string `json:"endpoint"`
 }
 
-func firstRequestExample(userGroup string, token *model.Token, modelNames []string) (*userRequestExample, error) {
+func firstRequestExample(ctx context.Context, userGroup string, token *model.Token, modelNames []string) (*userRequestExample, error) {
 	if token.Status != common.TokenStatusEnabled || (token.ExpiredTime != -1 && token.ExpiredTime <= time.Now().Unix()) || (!token.UnlimitedQuota && token.RemainQuota <= 0) {
 		return nil, nil
 	}
@@ -106,7 +107,7 @@ func firstRequestExample(userGroup string, token *model.Token, modelNames []stri
 			}
 			if managed {
 				if !accessChecked {
-					access, accessErr := model.GetActiveCprMemberAccess(token.UserId)
+					access, accessErr := model.GetActiveCprMemberAccess(ctx, token.UserId)
 					if accessErr != nil && !errors.Is(accessErr, model.ErrCprMemberAccessDenied) {
 						return nil, accessErr
 					}

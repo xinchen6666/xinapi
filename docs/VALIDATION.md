@@ -1,6 +1,6 @@
 # 验收矩阵与证据
 
-更新：2026-11-25 UTC。前半部分是待执行验收，后半部分才是实际记录。状态权威为 [STATUS](STATUS.md)。本轮没有执行业务构建、代理内核、真实账号、支付或端到端测试。
+更新于 2026-12-16 UTC。前半部分列出业务场景，后半部分记录实际执行结果。任务进度见 [STATUS](STATUS.md)，账号组出口读取的最新验证见 [E045](#e045-x12-共用账号摘要与出口回归)。
 
 ## 待执行验收矩阵
 
@@ -26,8 +26,9 @@
 | V18 公网与浏览器 | X15 | 每账号双栈观测符合预期；漂移可报告/停发；授权浏览器与服务端路径分别测量，不能仅验服务器 |
 | V19 恢复 | X17 | 数据库/秘密/配置恢复后绑定、成员权限和版本一致；升级失败可恢复已知版本 |
 | V20 交付 | X16、X18 | 启动说明可复现、内部管理端口不公开、制品版本可核验、许可与修改信息随交付提供 |
+| V21 账号组出口读取 | X12 | 在 PostgreSQL 核对继承、直连、自定义代理和订阅节点的成员分页、账号摘要与详情，区分主动解绑后的直连和代理删除后的停发，根 CI 逐项运行对应回归 |
 
-这些是未来验收项，当前均为 `not_run`，不是“测试失败”。每个测试记录应注明模拟或真实环境、提交版本、观察到的结果与未覆盖范围。
+各场景的执行情况以对应的实际记录为准。`not_run` 表示待执行。记录中区分受控环境与真实环境，并注明验证版本、观察结果与覆盖范围。
 
 ## 实际记录
 
@@ -393,6 +394,50 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 2026-11-30，lead 在 `task/X11-auth-center-main` 以包含当前 `main` 的 `task/X11-account-access` 为起点移植授权中心两笔提交。适配前后产品源码、依赖、迁移与构建配置保持，因此沿用 E042 的完整构建、BFF 和浏览器证据。
 - 集成分支现场复验通过：`CI_BASE=origin/main python3 -B tools/check_ci.py check`、15 项既有工具回归、Python 登录器语法检查、Rust 1.99.1 的全工作区 Rustfmt、Go 1.26.10 的 11 文件格式检查；Bun 1.4.4 的 1,557 文件类型检查、34 文件 lint 与 52 项已有前端回归均通过。
 - Python 登录器从集成工作树加载代码，复用隔离 HTTPS／CONNECT 测试环境，64 项通过；外部认证使用自造数据。适配轮次未重建完整镜像，真实第三方账户及生产部署分别待安排。详情见[工作日志](worklog/X11-auth-center.md)。
+
+### E044 X12：账号组出口事实读取
+
+- 2026-12-13（UTC），lead 使用隔离 PostgreSQL 18.7 临时 schema，应用 CPR 50 个迁移。Prepared original / fixed member queries 各返回两个成员；原版列集缺少 `egress_mode` 与 `egress_generation`，修复版保留两列，并读取到 OpenAI 测试账号 `direct / 1 / direct://` 与 xAI 测试账号 `inherit / 0`。事务已回滚，环境使用自造账号与本地测试凭据。
+- Rust 1.99.1 `cargo fmt --all --check` 通过；根项目链接和凭据检查通过，内部链接 464 项、凭据扫描 8 个变更文件零命中；根项目选择器及文档规则回归 15 项通过。
+- 本机 Rust 1.99.1 `cargo test --locked --offline -p gateway-store --test main postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication -- --exact` 使用已缓存依赖和隔离 PostgreSQL 18.7 成功运行 1 条，1 passed、0 failed，profile 复用编译产物耗时 2.03 秒，测试 1.33 秒。
+- 根 Actions [运行 49124724626](https://github.com/xinchen6666/xinapi/actions/runs/49124724626)，提交 `9eeb8461c8cc0ab002b6550b41a301c92c4a9b86`，质量、New API 权限与 CPR 作业全部成功。固定 PostgreSQL 18.7 服务执行账号组回归，实际 `running 1 test`、`1 passed; 0 failed`；Rust 测试 profile 编译 2 分 16 秒，测试本身 0.47 秒。
+- 分支 `task/X12-account-group-read` 与草稿 [PR #26](https://github.com/xinchen6666/xinapi/pull/26) 已推送。功能证据适用于上述提交；页面、真实账号与生产部署均属于本次范围外。
+
+### E045 X12 共用账号摘要与出口回归
+
+- 2026-12-16 UTC，lead 在 `task/X12-account-projections` 使用 Rust 1.99.1、隔离 PostgreSQL 18.7、Redis 8.10.3 和自造数据执行 `cargo test --locked --offline -p gateway-store --test main -- postgres::account_groups:: postgres::provider_accounts:: postgres::proxies:: --test-threads 2`，100 项通过，0 项失败，0 项忽略，耗时 116.45 秒。
+- 四种出口覆盖账号列表、详情和分组分页。切换到直连后保留凭据版本并递增出口代次。删除共享代理后，原自定义代理账号的摘要返回阻止发送状态。测试覆盖存储层，实际外部网络请求另行验证。
+- 在 Rust 容器执行根工作流的 PostgreSQL 步骤，使用私有容器网络和离线依赖。六个指定用例逐条匹配名称、运行数量和成功结果，均包含在上面的 100 项中。工作区 Rustfmt、Store 全目标全特性严格 Clippy 及 15 项根项目工具回归通过。
+- 在另一组独立 PostgreSQL 18.7、Redis 8.10.3 容器中，使用 PostgreSQL 18.7 客户端和临时测试凭据执行 `cargo test --locked --offline -p gateway-store --test main -- --test-threads 2 --quiet`。530 项全部通过，失败、忽略和过滤各 0 项，耗时 370.59 秒。上述 100 项和其中的六项 CI 用例均计入这 530 项。
+- [草稿 PR #27](https://github.com/xinchen6666/xinapi/pull/27) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49821256502)中，路径选择、项目质量、New API 权限和 CPR 作业均成功。CPR 使用 PostgreSQL 18.7，逐项执行六个用例并通过。镜像作业按 PR 事件规则跳过。
+- [X12 工作日志](worklog/X12.md#账号摘要共用字段与四种出口回归)记录复验过程。查询、解码或出口语义调整后需复跑对应行为用例。
+
+### E046 X15：受管出口来源准入精简读取
+
+- 2026-12-12 UTC，`task/X15-egress-admission` 在当前 `main` 上调整 `SubscriptionStore` 准入查询，并复用 PostgreSQL 来源 revision 和物理行身份缓存小型投影。连接参数和完整历史继续存于原认证密文文档，schema 与迁移集沿用既有合同，详情见[工作日志](worklog/X15-egress-admission.md)。
+- Rust 1.99.1 受影响 crate 严格 Clippy、workspace 全部 libraries `cargo check`、相关 Rustfmt 和全 workspace 格式通过。Admin 集成入口 399 项通过。
+- PostgreSQL 18.7 自造数据实际调用 `PgSubscriptionStore` 与 `PgManagedEgressState::authorize`，验证缓存命中、历史版本、revision 与物理行身份失效、撤回拒绝、来源缺失、规范 UUID 和并发冷读。角色列权限查询验证 `revision/xmin/ctid` 可读取。
+- gateway-store 529项历史全量回归在合规凭据下为525项通过；原 `main` 与修复分支共同复现四项既有出口断言差异。15字节Redis测试口令触发长度拒绝；48字节隔离凭据下Bundle用例通过。授权操作事务持有期间申请同pool来源读取的连接等待风险留待后续事务边界复核
+- 本轮优化的4096节点／32768版本合成输入显示准入索引估算下降75%；缓存替换与预算淘汰锁外释放、128来源上限检查通过。PostgreSQL 18.7 harness 验证热读、撤回／恢复、物理行替换和16路冷读；gateway-admin／gateway-store生产目标严格 Clippy、workspace Rust格式检查通过
+- gateway-admin完整入口本轮复跑399／399通过；gateway-store完整入口复跑525／529通过，四项账号出口与代理既有断言再次复现，分组成员聚合场景通过。GitHub Actions 对应远端提交的 `changes`、`quality`、`cpr_checks` 成功；`images`、`new_api_checks` 按路径跳过。PR #25 保持 open/Draft
+
+### E047 X15：首批加载与请求路径优化
+
+- 2026-12-07 UTC，lead 在 `task/X15-first-optimizations` 完成四项优化并适配当前主干。交付 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)，结果与范围见[优化日志](worklog/X15-optimizations.md)。
+- Bun 1.4.5／Rsbuild 2.2.0：1,557 文件类型检查、六文件 lint／格式、43 项已有回归、生产构建通过。真实 React／TanStack Query／i18next 配合 jsdom 与自造响应，验证缓存先展示、七语按需加载、额度／换路／引擎操作的关联刷新和会话隔离。
+- Go 1.26.10 完整应用构建与权限／Origin 回归通过。SQLite 3.50.4、PostgreSQL 18.7、MySQL 8.4.13 以实际查询验证取消、父级期限、五秒上限、有效授权、撤权、成员停用及连接池恢复。
+- 正式测试文件保持原样。验证范围为隔离环境与自造数据；真实浏览器视觉、生产发布与长期负载留待对应阶段。后续变更若涉及加载入口、查询键、授权条件或数据库驱动，需重新核对相关结果。
+
+### E048 X15 请求路径与连接池优化
+
+- 2026-12-16 UTC，lead 在独立集成分支中，以隔离 PostgreSQL 18.7、Redis 8.10.3 和自造订阅数据调用实际 Store。临时验证程序使用两条连接、取连接上限一秒，先占用一条，再用有效的订阅授权请求触发冷读。整合四份 PR 后的原实现因等待额外连接拒绝了请求，复用事务连接后冷读和热读均成功。
+- `pg_stat_statements` 分项统计显示，授权校验访问 `subscription_sources` 的 SQL 首次由 4 次降至 2 次，缓存命中由 2 次降至 1 次。读取操作及回执由 2 条 SQL 合为 1 条。计数仅针对上述查询，整条请求耗时取决于部署环境。
+- 通过 PostgreSQL 后端进程编号确认正常请求复用连接。保持来源行写锁，取消等待 150 毫秒的授权读取。在阻塞锁仍然存在时，连接池可执行另一条简单查询。初次处理前该查询取连接超时，处理后三次分别观察到约 104 毫秒、145 毫秒和 102 毫秒。这是本机观察值，服务端旧语句结束时间另计。
+- 替换来源物理行并保留业务版本后，同时发起 8 个授权和 8 个普通准入请求。16 个请求均完成，完整来源文档只读一次。撤回节点、恢复后拒绝旧冻结版本、错误节点版本、错误归属以及缺失、有效、账号错配、多账号、过期回执均按预期处理。
+- Rust 1.99.1 执行 `cargo fmt --all --check` 与 `cargo clippy --offline --locked -p gateway-store -p gateway-admin --all-targets --all-features -- -D warnings`。两个 crate 各自执行 `cargo test --offline --locked -p <crate> --test main -- --test-threads 2`，Admin 399 项、Store 530 项通过。专项验证程序只在本轮隔离环境运行。
+- Bun 1.4.5 执行 `bun run typecheck`，覆盖 1,557 个文件。六个前端文件通过 oxlint 与 oxfmt，语言、跳转、缓存、通知、共享状态五组 Vitest 共 43 项通过。项目工具回归 15 项通过。New API 沿用 #24 的源码，Go 1.26.10 本轮复查格式和调用链，三数据库及构建历史见 E047。
+- 最终缓存调整后，Store 完整入口再次通过 530 项，耗时 374.48 秒。[集成草稿 #28](https://github.com/xinchen6666/xinapi/pull/28) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49873483157)中，路径选择、项目质量、New API 和 CPR 均通过，镜像作业按 PR 事件规则跳过。
+- 本轮范围为存储调用与既有回归。生产部署、真实公网账号和持续负载留待专项安排。连接池、SQLx、来源缓存或授权阶段调整后，按 [X15 日志](worklog/X15.md#请求路径与连接池优化)复验。
 
 ## 未来记录模板
 

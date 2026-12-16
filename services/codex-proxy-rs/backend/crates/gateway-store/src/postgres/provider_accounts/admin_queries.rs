@@ -105,13 +105,7 @@ pub(crate) async fn load_admin_account_page(
              from runtime_settings
             where id = 1
          )
-         select coalesce(p.enabled, true) as outbound_proxy_enabled, coalesce(p.max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(p.route_generation, 0) as outbound_proxy_route_generation, p.auto_location, p.detected_location_json, p.location_country, p.location_region, p.location_city, p.location_timezone, a.egress_mode, a.egress_generation, a.managed_egress_required, a.outbound_proxy_id, a.outbound_proxy_url, a.id, a.provider_kind, a.name, a.notes, a.email, a.upstream_user_id,
-                a.upstream_account_id, a.plan_type, a.authentication_kind,
-                a.credential_revision, a.has_refresh_token, a.access_token_expires_at,
-                a.next_refresh_at, a.enabled, a.quota_settings, a.quota_paused, a.auto_use_quota_credits, a.concurrency_limit, a.weight, a.model_access_json,
-                a.credential_state, a.quota_access_state, a.quota_evidence,
-                a.quota_observed_at, a.quota_access_observed_at, a.quota_reset_at, a.last_error_reason,
-                a.last_error_message, a.credential_observed_at, a.created_at, a.updated_at,
+         select {summary_columns},
                 filtered_total.filtered_total,
                 global_summary.summary_total, global_summary.summary_normal,
                 global_summary.summary_quota_paused, global_summary.summary_quota_exhausted, global_summary.summary_rate_limited,
@@ -133,7 +127,8 @@ pub(crate) async fn load_admin_account_page(
            ) page on true
            left join provider_accounts a on a.id = page.id
            left join outbound_proxies p on p.id = a.outbound_proxy_id
-          order by page.page_position"
+          order by page.page_position",
+        summary_columns = account_summary_columns!(),
     );
     // 排序事实与本页总数共享同一快照，避免一次查询混入不同源版本
     let rows = budget

@@ -327,52 +327,69 @@ impl ProviderAccountStateUpdate {
     }
 }
 
-pub(crate) const ACCOUNT_SELECT: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
-            upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
-            has_refresh_token, access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
-            quota_access_state, quota_evidence, quota_access_observed_at, quota_reset_at,
-            last_error_reason, last_error_message,
-            credential_observed_at, quota_observed_at, created_at, updated_at
-     from provider_accounts
-     left join (select id as location_proxy_id, enabled as proxy_enabled, max_websocket_connections, route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone from outbound_proxies) proxy_location
-       on outbound_proxy_id = location_proxy_id
-     where id = $1";
+// 账号摘要与完整记录由同一解码器读取，固定账号别名 a、代理别名 p
+// 用字面量在编译期拼接，让 SQLx 继续接收静态 SQL
+macro_rules! account_summary_columns {
+    () => {
+        "coalesce(p.enabled, true) as outbound_proxy_enabled,
+         coalesce(p.max_websocket_connections, 0) as outbound_proxy_max_websocket_connections,
+         coalesce(p.route_generation, 0) as outbound_proxy_route_generation,
+         p.auto_location, p.detected_location_json, p.location_country, p.location_region,
+         p.location_city, p.location_timezone,
+         a.egress_mode, a.egress_generation, a.managed_egress_required,
+         a.outbound_proxy_id, a.outbound_proxy_url,
+         a.id, a.provider_kind, a.name, a.notes, a.email, a.upstream_user_id,
+         a.upstream_account_id, a.plan_type, a.authentication_kind, a.credential_revision,
+         a.has_refresh_token, a.access_token_expires_at, a.next_refresh_at, a.enabled,
+         a.quota_settings, a.quota_paused, a.auto_use_quota_credits, a.concurrency_limit,
+         a.weight, a.model_access_json, a.credential_state, a.quota_access_state,
+         a.quota_evidence, a.quota_access_observed_at, a.quota_reset_at, a.quota_observed_at,
+         a.last_error_reason, a.last_error_message, a.credential_observed_at,
+         a.created_at, a.updated_at"
+    };
+}
+pub(in crate::postgres) use account_summary_columns;
 
-pub(crate) const ACCOUNT_SELECT_BY_IDS: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
-            upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
-            has_refresh_token, access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
-            quota_access_state, quota_evidence, quota_access_observed_at, quota_reset_at,
-            last_error_reason, last_error_message,
-            credential_observed_at, quota_observed_at, created_at, updated_at
-     from provider_accounts
-     left join (select id as location_proxy_id, enabled as proxy_enabled, max_websocket_connections, route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone from outbound_proxies) proxy_location
-       on outbound_proxy_id = location_proxy_id
-     where id = any($1::text[]) and provider_kind = $2
-     order by id";
+// 只有完整记录查询显式追加凭据，列表和分组只读取摘要
+macro_rules! account_select {
+    ($($extra:literal)?) => {
+        concat!(
+            "select ", account_summary_columns!(), $(", ", $extra,)?
+            " from provider_accounts a
+              left join outbound_proxies p on p.id = a.outbound_proxy_id "
+        )
+    };
+}
+pub(super) use account_select;
 
-pub(crate) const REFRESH_CANDIDATES_SELECT: &str = "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
-            upstream_account_id, plan_type, authentication_kind, provider_credentials_json, credential_revision,
-            has_refresh_token, access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
-            quota_access_state, quota_evidence, quota_access_observed_at, quota_reset_at,
-            last_error_reason, last_error_message,
-            credential_observed_at, quota_observed_at, created_at, updated_at
-     from provider_accounts
-     left join (select id as location_proxy_id, enabled as proxy_enabled, max_websocket_connections, route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone from outbound_proxies) proxy_location
-       on outbound_proxy_id = location_proxy_id
-     where provider_kind = $1
-       and has_refresh_token
-       and credential_state in ('unknown', 'ready')
-       and access_token_expires_at is not null
+pub(super) const ACCOUNT_SELECT: &str = concat!(
+    account_select!("a.provider_credentials_json"),
+    "where a.id = $1"
+);
+
+pub(super) const ACCOUNT_SELECT_BY_IDS: &str = concat!(
+    account_select!("a.provider_credentials_json"),
+    "where a.id = any($1::text[]) and a.provider_kind = $2
+     order by a.id"
+);
+
+pub(super) const REFRESH_CANDIDATES_SELECT: &str = concat!(
+    account_select!("a.provider_credentials_json"),
+    "where a.provider_kind = $1
+       and a.has_refresh_token
+       and a.credential_state in ('unknown', 'ready')
+       and a.access_token_expires_at is not null
        and (
-         access_token_expires_at <= $3
+         a.access_token_expires_at <= $3
          or (
-           access_token_expires_at <= $2
-           and (next_refresh_at is null or next_refresh_at <= $4)
+           a.access_token_expires_at <= $2
+           and (a.next_refresh_at is null or a.next_refresh_at <= $4)
          )
        )
-       and not (id = any($5::text[]))
-     order by access_token_expires_at, id
-     limit $6";
+       and not (a.id = any($5::text[]))
+     order by a.access_token_expires_at, a.id
+     limit $6"
+);
 
 pub(crate) fn account_record_from_row(
     row: sqlx::postgres::PgRow,

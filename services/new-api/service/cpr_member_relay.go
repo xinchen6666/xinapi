@@ -107,7 +107,7 @@ func SetupCprMemberRelay(c *gin.Context, channel *model.Channel) (bool, *types.N
 	if memberID <= 0 || c.GetInt("token_id") <= 0 {
 		return true, cprMemberRelayError("A valid member API key is required for the internal gateway.", http.StatusForbidden)
 	}
-	access, err := model.GetActiveCprMemberAccess(memberID)
+	access, err := model.GetActiveCprMemberAccess(c.Request.Context(), memberID)
 	if err != nil || access == nil || access.Revision <= 0 || access.CprKeyID == "" {
 		return true, deniedCprMemberRelay()
 	}
@@ -147,7 +147,7 @@ func RecheckCprMemberBinding(c *gin.Context, binding CprMemberBinding) *types.Ne
 	if c.Request.Context().Err() != nil || c.GetInt("id") != binding.MemberID || c.GetInt("token_id") <= 0 {
 		return deniedCprMemberRelay()
 	}
-	access, err := model.GetActiveCprMemberAccess(binding.MemberID)
+	access, err := model.GetActiveCprMemberAccess(c.Request.Context(), binding.MemberID)
 	if err != nil || access == nil || access.Revision != binding.Revision || access.CprKeyID != binding.KeyID {
 		return deniedCprMemberRelay()
 	}
@@ -158,7 +158,7 @@ func currentCprMemberCredential(c *gin.Context, binding CprMemberBinding) (strin
 	if c.Request.Context().Err() != nil || c.GetInt("id") != binding.MemberID || c.GetInt("token_id") <= 0 {
 		return "", deniedCprMemberRelay()
 	}
-	key, revision, keyID, err := CprMemberCredential(binding.MemberID)
+	key, revision, keyID, err := CprMemberCredential(c.Request.Context(), binding.MemberID)
 	if err != nil || revision != binding.Revision || keyID != binding.KeyID || key == "" || strings.ContainsAny(key, " \t\r\n") {
 		return "", deniedCprMemberRelay()
 	}

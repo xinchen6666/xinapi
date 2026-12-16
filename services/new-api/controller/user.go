@@ -655,7 +655,7 @@ func GetUserModels(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
-		example, err := firstRequestExample(user.Group, token, models)
+		example, err := firstRequestExample(c.Request.Context(), user.Group, token, models)
 		if err != nil {
 			common.ApiError(c, err)
 			return

@@ -46,6 +46,14 @@ async fn groups_aggregate_cross_provider_members_and_key_bindings_without_multip
     .await;
     seed_account(&database.pool, "acct_group_xai", "xai", "xAI Account").await;
     sqlx::query(
+        "update provider_accounts
+         set egress_mode = 'direct', egress_generation = 1, outbound_proxy_url = 'direct://'
+         where id = 'acct_group_openai'",
+    )
+    .execute(&database.pool)
+    .await
+    .expect("set direct account egress facts");
+    sqlx::query(
         "update provider_accounts set concurrency_limit = 4 where id = 'acct_group_openai'",
     )
     .execute(&database.pool)
@@ -142,6 +150,12 @@ async fn groups_aggregate_cross_provider_members_and_key_bindings_without_multip
         .await
         .expect("load current-page group members");
     assert_eq!(members.len(), 2);
+    assert!(
+        members
+            .iter()
+            .any(|member| member.account_id == "acct_group_openai"),
+        "direct-egress account remains in the group member projection"
+    );
     assert_eq!(
         members
             .iter()
@@ -274,6 +288,136 @@ async fn groups_aggregate_cross_provider_members_and_key_bindings_without_multip
     );
     assert_eq!(audit_count(&database.pool).await, audit_before_delete);
 
+    database.close().await;
+}
+
+#[tokio::test]
+async fn group_pages_preserve_members_across_account_egress_modes() {
+    use gateway_core::account::ManagedEgressRequirement;
+    use gateway_store::postgres::{PgProviderAccountRepository, ProviderAccountRepository};
+
+    let Some(database) = TestDatabase::create("group_egress_modes").await else {
+        return;
+    };
+    let pool = &database.pool;
+    let groups = PgAccountGroupRepository::new(pool.clone(), super::observability_query_budget());
+    let accounts = PgProviderAccountRepository::new(pool.clone());
+    let proxy_group = "grp_00000000000000000000000000000003";
+    sqlx::query(
+        "insert into account_groups (id, name, color, created_at, updated_at) values
+         ($1, 'Direct and inherited', '#2563EBFF', now(), now()),
+         ($2, 'Proxy routes', '#06B6D4CC', now(), now())",
+    )
+    .bind(MIXED_GROUP)
+    .bind(proxy_group)
+    .execute(pool)
+    .await
+    .unwrap();
+    for id in ["acct_inherit", "acct_direct", "acct_custom", "acct_node"] {
+        seed_account(pool, id, "openai", id).await;
+    }
+    assign_accounts(pool, MIXED_GROUP, &["acct_direct", "acct_inherit"]).await;
+    assign_accounts(pool, proxy_group, &["acct_custom", "acct_node"]).await;
+    sqlx::query(
+        "insert into outbound_proxies (id, name, proxy_url, route_generation, max_websocket_connections)
+         values ('proxy_custom', 'Custom', 'socks5h://custom.example.invalid:1080', 0, 6),
+                ('proxy_node', 'Node', 'http://node.example.invalid:8080', 11, 8)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update provider_accounts set egress_mode='direct', egress_generation=3,
+                outbound_proxy_url='direct://' where id='acct_direct'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    for (id, mode, proxy, generation) in [
+        ("acct_custom", "custom_proxy", "proxy_custom", 7_i64),
+        ("acct_node", "subscription_node", "proxy_node", 11),
+    ] {
+        sqlx::query(
+            "update provider_accounts a set egress_mode=$2, egress_generation=$4,
+                    managed_egress_required=($2='subscription_node'),
+                    outbound_proxy_id=p.id, outbound_proxy_url=p.proxy_url
+               from outbound_proxies p where a.id=$1 and p.id=$3",
+        )
+        .bind(id)
+        .bind(mode)
+        .bind(proxy)
+        .bind(generation)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    // 两组创建时间相同，按组 ID 降序分页，逐页只读取本页成员
+    for (page, expected_group, expected_ids) in [
+        (1, proxy_group, ["acct_custom", "acct_node"]),
+        (2, MIXED_GROUP, ["acct_direct", "acct_inherit"]),
+    ] {
+        let result = groups
+            .list_account_groups(AccountGroupListQuery {
+                page,
+                page_size: PageSize::new(1).unwrap(),
+                search: None,
+                enabled: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(result.total, 2);
+        assert_eq!(result.items.len(), 1);
+        let group = &result.items[0];
+        assert_eq!(group.id.as_str(), expected_group);
+        assert_eq!(group.member_count, 2);
+        let members = groups
+            .load_account_group_members(std::slice::from_ref(&group.id))
+            .await
+            .unwrap();
+        assert!(members.iter().all(|member| member.group_id == group.id));
+        assert_eq!(
+            members
+                .iter()
+                .map(|member| member.account_id.as_str())
+                .collect::<Vec<_>>(),
+            expected_ids
+        );
+    }
+
+    // 成员接口返回状态与容量，出口身份和代次通过账号摘要核对
+    let summaries = accounts.list_provider_accounts(None, true).await.unwrap();
+    assert_eq!(summaries.len(), 4);
+    for summary in summaries {
+        let detail = accounts
+            .load_provider_account(&summary.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.summary, summary);
+        let (proxy_id, generation, limit) = match summary.id.as_str() {
+            "acct_inherit" => {
+                assert!(summary.outbound_proxy.is_none());
+                continue;
+            }
+            "acct_direct" => ("", 3, 0),
+            "acct_custom" => ("proxy_custom", 7, 6),
+            "acct_node" => ("proxy_node", 11, 8),
+            _ => panic!("unexpected account"),
+        };
+        let proxy = summary.outbound_proxy.expect("explicit account egress");
+        assert_eq!(proxy.is_direct(), summary.id == "acct_direct");
+        assert_eq!(proxy.route_generation(), generation);
+        assert_eq!(proxy.max_websocket_connections(), limit);
+        assert_eq!(
+            proxy.managed_requirement(),
+            Some(&ManagedEgressRequirement::Account {
+                account_id: summary.id,
+                proxy_id: proxy_id.to_owned(),
+                generation,
+            })
+        );
+    }
     database.close().await;
 }
 

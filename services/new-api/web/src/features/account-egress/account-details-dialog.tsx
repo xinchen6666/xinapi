@@ -153,12 +153,25 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
           return refreshAccountQuota(accountId)
       }
     },
-    onSuccess: (latest, command) => {
+    onSuccess: async (latest, command) => {
+      await queryClient.cancelQueries({ queryKey: detailKey, exact: true })
       queryClient.setQueryData(detailKey, latest)
       if (command.kind === 'groups') setEditGroups(null)
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ['account-egress', userId] }),
+    onSettled: (latest) =>
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['account-egress', userId, 'accounts', sessionId],
+        }),
+        ...(latest
+          ? []
+          : [
+              queryClient.invalidateQueries({
+                queryKey: detailKey,
+                exact: true,
+              }),
+            ]),
+      ]),
     networkMode: 'always',
     retry: false,
     gcTime: 0,

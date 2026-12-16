@@ -10,6 +10,7 @@ pub struct StoreBundle {
     pool: sqlx::PgPool,
     diagnostics: Arc<dyn gateway_core::diagnostics::OperationalDiagnostics>,
     admin_ports: AdminStorePorts,
+    subscriptions: Option<Arc<postgres::PgSubscriptionStore>>,
     core_ports: CoreStorePorts,
     provider_ports: ProviderStorePorts,
     retention: Arc<dyn gateway_admin::ports::retention::RetentionStore>,
@@ -51,7 +52,7 @@ impl StoreBundle {
     pub fn managed_egress_state(&self) -> Arc<dyn gateway_core::account::ManagedEgressState> {
         Arc::new(postgres::PgManagedEgressState::new(
             self.pool.clone(),
-            self.admin_ports.subscriptions(),
+            self.subscriptions.clone(),
         ))
     }
 
@@ -274,16 +275,19 @@ async fn connect(
         plugins,
         usage_data,
     );
-    let admin_ports = if read_only {
-        admin_ports
+    let (admin_ports, subscriptions) = if read_only {
+        (admin_ports, None)
     } else {
-        admin_ports
-            .with_subscriptions(Arc::new(postgres::PgSubscriptionStore::new(
-                pool.clone(),
-                config.subscription_key_path(),
-            )?))
+        // 管理端与发送路径共享同一个来源仓储和准入缓存
+        let sources = Arc::new(postgres::PgSubscriptionStore::new(
+            pool.clone(),
+            config.subscription_key_path(),
+        )?);
+        let admin_ports = admin_ports
+            .with_subscriptions(sources.clone())
             .with_managed_routes(Arc::new(postgres::PgManagedRouteStore::new(pool.clone())))
-            .with_oauth_operations(Arc::new(postgres::PgOAuthOperationStore::new(pool.clone())))
+            .with_oauth_operations(Arc::new(postgres::PgOAuthOperationStore::new(pool.clone())));
+        (admin_ports, Some(sources))
     };
 
     let execution_repository = Arc::new(postgres::PgExecutionStore::new(pool.clone()));
@@ -395,6 +399,7 @@ async fn connect(
         analytics,
         diagnostics,
         admin_ports,
+        subscriptions,
         core_ports,
         provider_ports,
         retention,

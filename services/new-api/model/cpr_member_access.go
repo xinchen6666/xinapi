@@ -74,12 +74,12 @@ func GetCprMemberAccess(ctx context.Context, userID int) (*CprMemberAccess, erro
 	return &access, nil
 }
 
-// GetActiveCprMemberAccess 从主库同时核对当前用户与授权状态。
-func GetActiveCprMemberAccess(userID int) (*CprMemberAccess, error) {
+// GetActiveCprMemberAccess 从主库核对当前用户与授权状态，查询跟随调用者取消。
+func GetActiveCprMemberAccess(ctx context.Context, userID int) (*CprMemberAccess, error) {
 	if userID <= 0 {
 		return nil, ErrCprMemberAccessDenied
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	db := memberAccessDB(ctx)
 	user := db.Session(&gorm.Session{NewDB: true}).Model(&User{}).Select("1").Where("users.id = cpr_member_accesses.user_id AND users.status = ?", common.UserStatusEnabled)
