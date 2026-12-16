@@ -39,6 +39,8 @@ SESSION_COOKIE_TRUSTED_URL=https://xinapi.example.com
 TRUSTED_PROXIES=none
 ```
 
+约 2 GiB 的小团队主机可选[五服务小内存配置](COMPOSE.md#小内存主机)。首次启动前在现有 `COMPOSE_FILE` 末尾追加 `:deploy/compose/small-host.yaml`，五个容器的上限合计 1,536 MiB。已有实例按[维护步骤](COMPOSE.md#已有实例切换)切换，留出重建服务和核对受管路由的时间。
+
 ```bash
 docker compose config --quiet
 python3 -B tools/start_compose.py --timeout 180
