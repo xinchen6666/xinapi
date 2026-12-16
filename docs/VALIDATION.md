@@ -412,6 +412,15 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - [草稿 PR #27](https://github.com/xinchen6666/xinapi/pull/27) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49821256502)中，路径选择、项目质量、New API 权限和 CPR 作业均成功。CPR 使用 PostgreSQL 18.7，逐项执行六个用例并通过。镜像作业按 PR 事件规则跳过。
 - [X12 工作日志](worklog/X12.md#账号摘要共用字段与四种出口回归)记录复验过程。查询、解码或出口语义调整后需复跑对应行为用例。
 
+### E046 X15：受管出口来源准入精简读取
+
+- 2026-12-12 UTC，`task/X15-egress-admission` 在当前 `main` 上调整 `SubscriptionStore` 准入查询，并复用 PostgreSQL 来源 revision 和物理行身份缓存小型投影。连接参数和完整历史继续存于原认证密文文档，schema 与迁移集沿用既有合同，详情见[工作日志](worklog/X15-egress-admission.md)。
+- Rust 1.99.1 受影响 crate 严格 Clippy、workspace 全部 libraries `cargo check`、相关 Rustfmt 和全 workspace 格式通过。Admin 集成入口 399 项通过。
+- PostgreSQL 18.7 自造数据实际调用 `PgSubscriptionStore` 与 `PgManagedEgressState::authorize`，验证缓存命中、历史版本、revision 与物理行身份失效、撤回拒绝、来源缺失、规范 UUID 和并发冷读。角色列权限查询验证 `revision/xmin/ctid` 可读取。
+- gateway-store 529项历史全量回归在合规凭据下为525项通过；原 `main` 与修复分支共同复现四项既有出口断言差异。15字节Redis测试口令触发长度拒绝；48字节隔离凭据下Bundle用例通过。授权操作事务持有期间申请同pool来源读取的连接等待风险留待后续事务边界复核
+- 本轮优化的4096节点／32768版本合成输入显示准入索引估算下降75%；缓存替换与预算淘汰锁外释放、128来源上限检查通过。PostgreSQL 18.7 harness 验证热读、撤回／恢复、物理行替换和16路冷读；gateway-admin／gateway-store生产目标严格 Clippy、workspace Rust格式检查通过
+- gateway-admin完整入口本轮复跑399／399通过；gateway-store完整入口复跑525／529通过，四项账号出口与代理既有断言再次复现，分组成员聚合场景通过。GitHub Actions 对应远端提交的 `changes`、`quality`、`cpr_checks` 成功；`images`、`new_api_checks` 按路径跳过。PR #25 保持 open/Draft
+
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。
