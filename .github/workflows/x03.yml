@@ -26,7 +26,7 @@ jobs:
       compose: ${{ steps.paths.outputs.compose }}
       images: ${{ steps.paths.outputs.images }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -131,7 +131,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Check authentication helper Python syntax
@@ -139,16 +139,25 @@ jobs:
       - name: Check CPR Rust formatting
         working-directory: services/codex-proxy-rs/backend
         run: cargo fmt --all --check
-      - name: Check CPR account group PostgreSQL projection
+      - name: Check CPR account projections and proxy changes in PostgreSQL
         working-directory: services/codex-proxy-rs/backend
         run: |
           set -euo pipefail
-          test_log="$RUNNER_TEMP/cpr-account-group-postgres.log"
-          cargo test --locked -p gateway-store --test main \
-            postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication \
-            -- --exact | tee "$test_log"
-          grep -Fxq 'running 1 test' "$test_log"
-          grep -Eq '^test result: ok\. 1 passed; 0 failed;' "$test_log"
+          tests=(
+            postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication
+            postgres::account_groups::group_pages_preserve_members_across_account_egress_modes
+            postgres::provider_accounts::account_proxy_edits_switch_to_direct_and_preserve_credentials_without_audit_secrets
+            postgres::proxies::proxy_location_is_shared_preserved_cleared_and_removed_with_binding
+            postgres::proxies::proxy_account_removal_preserves_settings_and_rejects_changed_bindings
+            postgres::proxies::managed_proxies_persist_bind_update_all_accounts_and_protect_stale_tests
+          )
+          for test_name in "${tests[@]}"; do
+            test_log="$RUNNER_TEMP/${test_name##*::}.log"
+            cargo test --locked -p gateway-store --test main "$test_name" -- --exact | tee "$test_log"
+            grep -Fxq 'running 1 test' "$test_log"
+            grep -Fq 'test result: ok. 1 passed; 0 failed;' "$test_log"
+            grep -Fxq "test $test_name ... ok" "$test_log"
+          done
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         if: needs.changes.outputs.cpr_web == 'true'
         with:
@@ -175,7 +184,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f

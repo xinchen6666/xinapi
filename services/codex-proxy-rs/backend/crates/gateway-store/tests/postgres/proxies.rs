@@ -158,7 +158,9 @@ async fn proxy_location_is_shared_preserved_cleared_and_removed_with_binding() {
         .await
         .unwrap();
     let removed = accounts.get_account(&id).await.unwrap().unwrap();
-    assert!(removed.outbound_proxy().is_none());
+    let direct = removed.outbound_proxy().expect("explicit direct selection");
+    assert!(direct.is_direct());
+    assert_eq!(direct.route_generation(), 1);
     assert!(removed.request_location().is_none());
     let other = accounts
         .get_account(&ProviderAccountId::new("acct_location_b").unwrap())
@@ -475,9 +477,9 @@ async fn proxy_account_removal_preserves_settings_and_rejects_changed_bindings()
     .unwrap();
     seed_paused_quota(&database, "acct_remove").await;
     let account_id = ProviderAccountId::new("acct_remove").unwrap();
-    let snapshot = "select to_jsonb(a) - 'updated_at' - 'outbound_proxy_id' - 'outbound_proxy_url'
+    let settings = "select to_jsonb(a) - 'updated_at' - 'outbound_proxy_id' - 'outbound_proxy_url'
         from provider_accounts a where id = 'acct_remove'";
-    let before: serde_json::Value = sqlx::query_scalar(snapshot)
+    let mut expected: serde_json::Value = sqlx::query_scalar(settings)
         .fetch_one(&database.pool)
         .await
         .unwrap();
@@ -522,15 +524,19 @@ async fn proxy_account_removal_preserves_settings_and_rejects_changed_bindings()
         .await
         .unwrap();
     assert_eq!(committed.get(), u64::try_from(revision + 1).unwrap());
-    let after: serde_json::Value = sqlx::query_scalar(snapshot)
+    // 主动解绑选择显式直连，除出口与更新时间外保留账号设置
+    let generation = expected["egress_generation"].as_u64().unwrap();
+    expected["egress_mode"] = "direct".into();
+    expected["egress_generation"] = (generation + 1).into();
+    let after: serde_json::Value = sqlx::query_scalar(settings)
         .fetch_one(&database.pool)
         .await
         .unwrap();
-    assert_eq!(after, before);
+    assert_eq!(after, expected);
     let direct: (Option<String>, Option<String>) = sqlx::query_as(
         "select outbound_proxy_id, outbound_proxy_url from provider_accounts where id = 'acct_remove'",
     ).fetch_one(&database.pool).await.unwrap();
-    assert_eq!(direct, (None, None));
+    assert_eq!(direct, (None, Some("direct://".to_owned())));
     let group_count: i64 = sqlx::query_scalar(
         "select count(*) from account_group_accounts where provider_account_id = 'acct_remove'",
     )
@@ -1076,6 +1082,13 @@ async fn managed_proxies_persist_bind_update_all_accounts_and_protect_stale_test
                 && row.3 == 1)
     );
 
+    let generations = || async {
+        sqlx::query_scalar::<_, i64>("select egress_generation from provider_accounts order by id")
+            .fetch_all(&database.pool)
+            .await
+            .unwrap()
+    };
+    let bound = generations().await;
     store
         .record_test(&created.id, created.revision, success(), &context)
         .await
@@ -1100,6 +1113,7 @@ async fn managed_proxies_persist_bind_update_all_accounts_and_protect_stale_test
         .record;
     assert_eq!(renamed.proxy, old_proxy);
     assert_eq!(renamed.last_test, Some(success()));
+    assert_eq!(generations().await, bound);
     assert!(read().await.iter().all(|row| row.3 == 1));
     let new_proxy = OutboundProxy::parse("socks5h://next:new-secret@127.0.0.1:1080").unwrap();
     let edited = store
@@ -1122,6 +1136,8 @@ async fn managed_proxies_persist_bind_update_all_accounts_and_protect_stale_test
         .record;
     assert!(edited.last_test.is_none());
     assert!(edited.last_test_at.is_none());
+    let changed = generations().await;
+    assert_eq!(changed, bound.iter().map(|g| g + 1).collect::<Vec<_>>());
     assert_eq!(paused_evidence().await, original_evidence);
     assert!(
         read()
@@ -1155,15 +1171,36 @@ async fn managed_proxies_persist_bind_update_all_accounts_and_protect_stale_test
             .iter()
             .all(|row| row.1.as_deref() == Some(created.id.as_str()))
     );
-    let preserved: Vec<serde_json::Value> = sqlx::query_scalar("select to_jsonb(a) - 'updated_at' - 'outbound_proxy_id' - 'outbound_proxy_url' from provider_accounts a order by id")
-        .fetch_all(&database.pool).await.unwrap();
+    // 删除共享代理时，保留自定义代理选择并停发，等待管理员重新绑定
+    let settings = "select to_jsonb(a) - 'updated_at' - 'outbound_proxy_id' - 'outbound_proxy_url'
+        from provider_accounts a order by id";
+    let mut expected: Vec<serde_json::Value> = sqlx::query_scalar(settings)
+        .fetch_all(&database.pool)
+        .await
+        .unwrap();
+    assert_eq!(expected.len(), 2);
+    for (account, generation) in expected.iter_mut().zip(changed) {
+        assert_eq!(account["egress_mode"], "custom_proxy");
+        assert_eq!(account["egress_generation"], generation);
+        account["egress_generation"] = (generation + 1).into();
+    }
     let deleted_revision = store
         .delete(&created.id, edited.revision, &context)
         .await
         .unwrap();
-    let after_delete: Vec<serde_json::Value> = sqlx::query_scalar("select to_jsonb(a) - 'updated_at' - 'outbound_proxy_id' - 'outbound_proxy_url' from provider_accounts a order by id")
-        .fetch_all(&database.pool).await.unwrap();
-    assert_eq!(preserved, after_delete);
+    let after_delete: Vec<serde_json::Value> = sqlx::query_scalar(settings)
+        .fetch_all(&database.pool)
+        .await
+        .unwrap();
+    assert_eq!(after_delete, expected);
+    let summaries = accounts.list_provider_accounts(None, true).await.unwrap();
+    assert_eq!(summaries.len(), 2);
+    for summary in summaries {
+        assert_eq!(
+            summary.outbound_proxy,
+            Some(OutboundProxy::blocked_managed(summary.id))
+        );
+    }
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "select count(*) from admin_audit_events where config_revision = $1"
