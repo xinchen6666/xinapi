@@ -1,6 +1,6 @@
 # 验收矩阵与证据
 
-更新：2026-11-25 UTC。前半部分是待执行验收，后半部分才是实际记录。状态权威为 [STATUS](STATUS.md)。本轮没有执行业务构建、代理内核、真实账号、支付或端到端测试。
+更新于 2026-12-16 UTC。前半部分列出业务场景，后半部分记录实际执行结果。任务进度见 [STATUS](STATUS.md)，账号组出口读取的最新验证见 [E045](#e045-x12-共用账号摘要与出口回归)。
 
 ## 待执行验收矩阵
 
@@ -26,9 +26,9 @@
 | V18 公网与浏览器 | X15 | 每账号双栈观测符合预期；漂移可报告/停发；授权浏览器与服务端路径分别测量，不能仅验服务器 |
 | V19 恢复 | X17 | 数据库/秘密/配置恢复后绑定、成员权限和版本一致；升级失败可恢复已知版本 |
 | V20 交付 | X16、X18 | 启动说明可复现、内部管理端口不公开、制品版本可核验、许可与修改信息随交付提供 |
-| V21 账号组出口读取 | X12 | `load_account_group_members` 可解码显式 `direct` 出口模式与代次，并由真实 PostgreSQL 回归及根 CI 定向用例覆盖 |
+| V21 账号组出口读取 | X12 | 在 PostgreSQL 核对继承、直连、自定义代理和订阅节点的成员分页、账号摘要与详情，区分主动解绑后的直连和代理删除后的停发，根 CI 逐项运行对应回归 |
 
-这些是未来验收项，当前均为 `not_run`，不是“测试失败”。每个测试记录应注明模拟或真实环境、提交版本、观察到的结果与未覆盖范围。
+各场景的执行情况以对应的实际记录为准。`not_run` 表示待执行。记录中区分受控环境与真实环境，并注明验证版本、观察结果与覆盖范围。
 
 ## 实际记录
 
@@ -402,6 +402,15 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 本机 Rust 1.99.1 `cargo test --locked --offline -p gateway-store --test main postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication -- --exact` 使用已缓存依赖和隔离 PostgreSQL 18.7 成功运行 1 条，1 passed、0 failed，profile 复用编译产物耗时 2.03 秒，测试 1.33 秒。
 - 根 Actions [运行 49124724626](https://github.com/xinchen6666/xinapi/actions/runs/49124724626)，提交 `9eeb8461c8cc0ab002b6550b41a301c92c4a9b86`，质量、New API 权限与 CPR 作业全部成功。固定 PostgreSQL 18.7 服务执行账号组回归，实际 `running 1 test`、`1 passed; 0 failed`；Rust 测试 profile 编译 2 分 16 秒，测试本身 0.47 秒。
 - 分支 `task/X12-account-group-read` 与草稿 [PR #26](https://github.com/xinchen6666/xinapi/pull/26) 已推送。功能证据适用于上述提交；页面、真实账号与生产部署均属于本次范围外。
+
+### E045 X12 共用账号摘要与出口回归
+
+- 2026-12-16 UTC，lead 在 `task/X12-account-projections` 使用 Rust 1.99.1、隔离 PostgreSQL 18.7、Redis 8.10.3 和自造数据执行 `cargo test --locked --offline -p gateway-store --test main -- postgres::account_groups:: postgres::provider_accounts:: postgres::proxies:: --test-threads 2`，100 项通过，0 项失败，0 项忽略，耗时 116.45 秒。
+- 四种出口覆盖账号列表、详情和分组分页。切换到直连后保留凭据版本并递增出口代次。删除共享代理后，原自定义代理账号的摘要返回阻止发送状态。测试覆盖存储层，实际外部网络请求另行验证。
+- 在 Rust 容器执行根工作流的 PostgreSQL 步骤，使用私有容器网络和离线依赖。六个指定用例逐条匹配名称、运行数量和成功结果，均包含在上面的 100 项中。工作区 Rustfmt、Store 全目标全特性严格 Clippy 及 15 项根项目工具回归通过。
+- 在另一组独立 PostgreSQL 18.7、Redis 8.10.3 容器中，使用 PostgreSQL 18.7 客户端和临时测试凭据执行 `cargo test --locked --offline -p gateway-store --test main -- --test-threads 2 --quiet`。530 项全部通过，失败、忽略和过滤各 0 项，耗时 370.59 秒。上述 100 项和其中的六项 CI 用例均计入这 530 项。
+- [草稿 PR #27](https://github.com/xinchen6666/xinapi/pull/27) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49821256502)中，路径选择、项目质量、New API 权限和 CPR 作业均成功。CPR 使用 PostgreSQL 18.7，逐项执行六个用例并通过。镜像作业按 PR 事件规则跳过。
+- [X12 工作日志](worklog/X12.md#账号摘要共用字段与四种出口回归)记录复验过程。查询、解码或出口语义调整后需复跑对应行为用例。
 
 ## 未来记录模板
 

@@ -6,7 +6,7 @@
 
 [工作流](../.github/workflows/x03.yml)分三种场景：
 
-- **面向 `main` 的 PR**：检查项目文档链接和变更中的凭据特征；按变更范围运行 New API 权限回归、CPR Rust 格式及账号组 PostgreSQL 投影用例、对应前端类型检查与 Compose 配置解析。
+- **面向 `main` 的 PR** 会检查项目文档链接和变更中的凭据特征，按路径选择 New API 权限回归、CPR Rust 格式、PostgreSQL 回归、前端类型检查与 Compose 配置解析。CPR 作业逐项运行六个 PostgreSQL 用例，覆盖跨提供商分组、四种出口分页、账号切换直连、位置清理、单账号解绑和共享代理变更。每项核对实际运行的名称、数量和结果。
 - **推送到 `main`**：构建受影响的应用镜像，执行 New API `--help` 或 CPR `--version`。纯文档变更执行项目检查即可。
 - **手动运行**：构建两套应用镜像并执行相同 CLI 检查。镜像在 GitHub 托管 runner 上本地加载，发行与部署另行安排。
 
@@ -40,4 +40,4 @@ docker run --rm --network none --read-only xinapi/cpr:x04-local --version
 
 完成后清理本次创建的临时配方目录。版本值随所选源码更新，传给 Compose 的标签和实际构建标签保持一致。
 
-CI 的范围为源码检查、镜像构建与 CLI 验证；数据库、界面、OAuth、模型流和实际出口通过对应业务操作验证。当前构建平台为 Linux amd64。
+CI 覆盖源码检查、指定的 PostgreSQL 行为回归、镜像构建和 CLI 验证。界面、OAuth、模型流和实际出口按业务场景另行验证。当前构建平台为 Linux amd64。
