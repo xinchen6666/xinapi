@@ -125,6 +125,13 @@ export function ManagedRoutePanel(props: RoutePanelProps) {
       accountId,
       id,
     ] as const
+  const routeKey = [
+    'account-egress',
+    props.userId,
+    'managed-route',
+    props.sessionId,
+    accountId,
+  ] as const
   const operationQuery = useQuery({
     queryKey: operationKey(operationId),
     queryFn: ({ signal }) => getRouteOperation(operationId, signal),
@@ -158,13 +165,16 @@ export function ManagedRoutePanel(props: RoutePanelProps) {
         command.id
       )
     },
-    onSuccess: (receipt) => {
+    onSuccess: async (receipt) => {
+      const receiptKey = operationKey(receipt.operation.operation_id)
+      await queryClient.cancelQueries({ queryKey: receiptKey, exact: true })
+      queryClient.setQueryData(receiptKey, receipt)
+      if (receipt.route) {
+        await queryClient.cancelQueries({ queryKey: routeKey, exact: true })
+        queryClient.setQueryData(routeKey, receipt.route)
+      }
       setUnknownId('')
       setRecentId(receipt.operation.operation_id)
-      queryClient.setQueryData(
-        operationKey(receipt.operation.operation_id),
-        receipt
-      )
     },
     onError: (error, command) => {
       const status = getServerErrorStatus(error)
@@ -180,10 +190,66 @@ export function ManagedRoutePanel(props: RoutePanelProps) {
         setUnknownId(command.id)
       }
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: ['account-egress', props.userId],
-      }),
+    onSettled: (receipt, _error, command) => {
+      const refreshes = [
+        queryClient.invalidateQueries({
+          queryKey: [
+            'account-egress',
+            props.userId,
+            'engines',
+            props.sessionId,
+          ],
+          exact: true,
+        }),
+        queryClient.invalidateQueries({
+          queryKey: [
+            'account-egress',
+            props.userId,
+            'route-operation',
+            props.sessionId,
+            accountId,
+          ],
+          predicate: (query) =>
+            query.queryKey[5] !== receipt?.operation.operation_id,
+        }),
+      ]
+      if (!receipt?.route) {
+        refreshes.push(
+          queryClient.invalidateQueries({ queryKey: routeKey, exact: true })
+        )
+      }
+      if (command.kind !== 'prepare') {
+        refreshes.push(
+          queryClient.invalidateQueries({
+            queryKey: [
+              'account-egress',
+              props.userId,
+              'account-detail',
+              props.sessionId,
+              accountId,
+            ],
+            exact: true,
+          }),
+          queryClient.invalidateQueries({
+            queryKey: [
+              'account-egress',
+              props.userId,
+              'accounts',
+              props.sessionId,
+            ],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: [
+              'account-egress',
+              props.userId,
+              'proxies',
+              props.sessionId,
+            ],
+          })
+        )
+      }
+      return Promise.all(refreshes)
+    },
     networkMode: 'always',
     retry: false,
     gcTime: 0,

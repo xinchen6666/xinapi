@@ -1,5 +1,9 @@
 # 当前交接
 
+## 当前 X15 请求路径与连接池优化
+
+本轮在 `task/X15-query-integration` 汇集 #24 至 #27。#27 已包含 #26 的修复，账号组沿用共用摘要列。各分支原有结果保留在历史章节，集成验证见 [X15 日志](worklog/X15.md#请求路径与连接池优化)。
+
 ## 历史 X12 账号摘要与四种出口
 
 [PR #26](https://github.com/xinchen6666/xinapi/pull/26) 补齐组成员查询的出口模式和代次。[PR #27](https://github.com/xinchen6666/xinapi/pull/27) 包含 #26 的提交，让账号列表、详情、管理分页和组成员共用摘要字段。两份草稿都以 `main` 为目标。建议先审阅 #26，再看 [#27 的增量](https://github.com/xinchen6666/xinapi/compare/task/X12-account-group-read...task/X12-account-projections)。实际结果见 [X12 日志](worklog/X12.md#账号摘要共用字段与四种出口回归) 和 [V21 证据](VALIDATION.md#e045-x12-共用账号摘要与出口回归)。
@@ -26,6 +30,14 @@
 gateway-admin 集成回归本轮399／399通过；gateway-store完整入口525／529通过，四项账号出口与代理既有断言在独立原 `main` 对照也复现。Rust 1.99.1 Strict Clippy、格式、workspace library check及隔离 PostgreSQL harness通过；合成4096节点／32768版本模型的准入索引估算降低75%。远端[Draft PR #25](https://github.com/xinchen6666/xinapi/pull/25)已更新至提交 [3c3c1c5](https://github.com/xinchen6666/xinapi/commit/3c3c1c5049051535d0729f739e9a553252a970fe)，CI项目检查成功；PR保持Draft。详情见[工作日志](worklog/X15-egress-admission.md)。
 
 下一步核对 Draft PR、远端 CI 与审阅状态；实际模型出口、生产部署及长期负载沿既有授权安排执行。
+
+## 历史 X15 首批加载与请求路径优化
+
+[Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)交付缓存首页提前显示、七语言按需加载、账号工作台定向刷新和成员授权查询取消传递。代码已适配包含 PR #22 的主干，并补齐首次请求示例的上下文调用。完整结果见[优化日志](worklog/X15-optimizations.md)。
+
+1,557 文件类型检查、六文件 lint／格式、43 项已有前端回归、生产前端和完整 Go 构建、权限／Origin 回归均通过。真实 SQLite／PostgreSQL／MySQL 确认查询取消、期限与授权语义；页面业务使用 jsdom 和自造响应核对。真实浏览器视觉与生产部署保持独立安排。
+
+任务分支为 `task/X15-first-optimizations`，原主工作树的首页、七语言及文档编辑完整保留。下一动作是审阅 PR 与远端检查；主干合入及生产发布由后续指令安排。
 
 ## 历史：X11 统一账号授权中心与弹性出口
 
