@@ -436,6 +436,7 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 替换来源物理行并保留业务版本后，同时发起 8 个授权和 8 个普通准入请求。16 个请求均完成，完整来源文档只读一次。撤回节点、恢复后拒绝旧冻结版本、错误节点版本、错误归属以及缺失、有效、账号错配、多账号、过期回执均按预期处理。
 - Rust 1.99.1 执行 `cargo fmt --all --check` 与 `cargo clippy --offline --locked -p gateway-store -p gateway-admin --all-targets --all-features -- -D warnings`。两个 crate 各自执行 `cargo test --offline --locked -p <crate> --test main -- --test-threads 2`，Admin 399 项、Store 530 项通过。专项验证程序只在本轮隔离环境运行。
 - Bun 1.4.5 执行 `bun run typecheck`，覆盖 1,557 个文件。六个前端文件通过 oxlint 与 oxfmt，语言、跳转、缓存、通知、共享状态五组 Vitest 共 43 项通过。项目工具回归 15 项通过。New API 沿用 #24 的源码，Go 1.26.10 本轮复查格式和调用链，三数据库及构建历史见 E047。
+- 最终缓存调整后，Store 完整入口再次通过 530 项，耗时 374.48 秒。[集成草稿 #28](https://github.com/xinchen6666/xinapi/pull/28) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49873483157)中，路径选择、项目质量、New API 和 CPR 均通过，镜像作业按 PR 事件规则跳过。
 - 本轮范围为存储调用与既有回归。生产部署、真实公网账号和持续负载留待专项安排。连接池、SQLx、来源缓存或授权阶段调整后，按 [X15 日志](worklog/X15.md#请求路径与连接池优化)复验。
 
 ## 未来记录模板

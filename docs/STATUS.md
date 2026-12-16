@@ -20,7 +20,7 @@ X15 优化分支整合[页面与请求取消](worklog/X15-optimizations.md)、[�
 | X12 | done | lead，管理员工作台及账号摘要 | [工作台](https://github.com/xinchen6666/xinapi/pull/12)已合入。[账号组修复 #26](https://github.com/xinchen6666/xinapi/pull/26)和[共用投影 #27](https://github.com/xinchen6666/xinapi/pull/27)已交付，均为草稿，等待审阅。Store 集成测试 530 项通过，见 [E045](VALIDATION.md#e045-x12-共用账号摘要与出口回归) |
 | X13 | done | lead；成员授权、固定渠道与管理界面 | [PR #13](https://github.com/xinchen6666/xinapi/pull/13)经复审以普通合并提交进入主干，主干双镜像成功；成员授权实际验证见[工作日志](worklog/X13.md) |
 | X14 | done | lead；模型转发、用量事实与联调 | [PR #14](https://github.com/xinchen6666/xinapi/pull/14)经复审以普通合并提交进入主干，主干双镜像成功；真实模型链路与成员用量实测见[工作日志](worklog/X14.md) |
-| X15 | done | lead；系统集成与受控出口 | [PR #15](https://github.com/xinchen6666/xinapi/pull/15)经复审普通合并入主干；连续业务结果、私网双栈及恢复审计见[工作日志](worklog/X15.md) |
+| X15 | done | lead，系统集成与请求性能 | [主体 #15](https://github.com/xinchen6666/xinapi/pull/15)已合入。[集成草稿 #28](https://github.com/xinchen6666/xinapi/pull/28)保留 #24 至 #27 的提交，修复授权校验等待额外连接的问题。实测见 [E048](VALIDATION.md#e048-x15-请求路径与连接池优化) |
 | X16 | done | lead；单机安装与首次使用 | [PR #16](https://github.com/xinchen6666/xinapi/pull/16)复核补齐 Docker 版本要求并普通合入主干；首次设置、授权、JSON／SSE／WSS 见[工作日志](worklog/X16.md) |
 | X17 | pending | 专项演练暂缓 | 等待单独确认维护范围和时间；X18 直接依赖 X15 与 X16 |
 | X18 | done | lead；本机候选与接手 | [PR #17](https://github.com/xinchen6666/xinapi/pull/17)交付候选、许可与接手说明，双镜像重载后首用和 HTTPS JSON／SSE／WSS 通过；公开发行与生产部署待确认 |
