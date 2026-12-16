@@ -27,4 +27,6 @@ X11 统一账号授权中心已适配当前主干，[集成分支](https://githu
 
 `pending` 表示排队；`in_progress` 表示正在实施或交付；`blocked` 表示存在具体障碍；`done` 表示功能目标与该步 GitHub 交付均已核对。工作分支同步、合入 `main`、服务器部署分别记录。V01–V03 的最新覆盖见 E022，其余场景以各证据条目为准。已完成的 D01–D05 属于前期研究，证据见[验证记录](VALIDATION.md)，X 业务开发成果按本表记录。
 
+2026-12-17（Asia/Shanghai），X16 在[小内存部署分支](https://github.com/xinchen6666/xinapi/tree/task/X16-small-host)完成五服务配置及隔离联调。五成员并发、两分钟长连接和原卷切换见 [E049](VALIDATION.md#e049-x16-五服务小内存配置)。本轮生产配置保持原样。
+
 定义与依赖见[开发计划](PLAN.md)，接手动作见[交接单](HANDOFF.md)。
