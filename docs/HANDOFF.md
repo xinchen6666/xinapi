@@ -1,6 +1,12 @@
 # 当前交接
 
-## 当前：X11 统一账号授权中心与弹性出口
+## 当前：X12 管理员工作台后续优化
+
+`task/X12-workbench` 在已核实 `origin/main` 上交付账号全量状态计数与筛选、页内名称查找、来源选中、节点名称／协议／稳定 ID 查找、可验证节点过滤、成员管理直达和旧订阅预览跳转。只读会话继续沿用 `read`、`authorize`、`manage_accounts`、`manage_sources` 与 `manage_egress` 权限边界；页面截图和合成 API 浏览器证据见[E050](VALIDATION.md#e050-x12工作台状态查找成员路径与窄屏)及[X12 工作日志](worklog/X12.md)。
+
+任务分支已保留脱敏截图、Go 与 Web 验证结果；Draft PR、主干合入、真实第三方账号和生产部署分别安排。接手时优先核对 PR CI、页面视觉证据和账号摘要字段，再决定是否合入。
+
+## 之前：X11 统一账号授权中心与弹性出口
 
 [授权中心集成分支](https://github.com/xinchen6666/xinapi/tree/task/X11-auth-center-main)以包含当前 `main` 的已部署账号接入分支为起点，保留 ECH、双入口、七语和部署记录，再接续授权中心两笔提交。产品源码沿用已验证版本，原工作区首页和语言编辑保留。
 

@@ -399,3 +399,12 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。
 
 与真实账号、代理或页面有关的证据集中放在脱敏材料和浏览器验收路径中；脱敏材料归档到 `docs/evidence/` 并由本页索引。订阅 URL、Cookie、OAuth 回调 code/state、节点密码与 token 转储沿用私有存储边界。
+
+<a id="e050-x12工作台状态查找成员路径与窄屏"></a>
+### E050 X12：工作台状态查找、成员路径与窄屏
+
+- checked_at：2026-12-21T02:28:29+08:00；执行者：lead；工作区：独立分支 `task/X12-workbench`；宿主 Linux、Go 1.26.10、Bun 1.4.5、Chrome for Testing 148.0.7778.96。
+- Go `gofmt -l dto/account_egress.go service/cpr_readonly.go controller/account_egress.go` 输出为空；`go build -mod=readonly -p 2 ./dto ./controller ./service ./router` 通过；`go test -mod=readonly -count=1 -p 2 ./service/authz -run '^TestSetUserPermissionsStoresOnlyOverrides$'` 与 `./middleware -run '^TestSessionCookieOriginGuard$'` 均通过。
+- Web `bun run typecheck` 覆盖 1,558 个文件；20 个变更 TS／TSX 通过 oxfmt／oxlint；八份既有 Vitest 文件共 50 项通过；Rsbuild 2.2.0 `bun run build` 成功，产物约 68,340.7 KiB。测试目录保持原状。
+- Chromium 使用截获 API 的合成数据运行账号筛选、空态与清除、来源选中、节点字段查找、可验证节点筛选、成员角色筛选与成员行菜单、只读快捷入口、七语言切换及旧订阅入口。账号查询分别携带 `status=error` 和 `status=rate_limited`；390px 视口下 document scrollWidth 为 390px；客户端渲染错误数为零。页面与 API 均使用自造记录，真实 CPR 状态查询为 `not_run`。
+- 运行截图：[桌面账号](../services/new-api/web/evidence/x12-workbench/desktop.png)、[390px 账号](../services/new-api/web/evidence/x12-workbench/mobile.png)、[节点筛选](../services/new-api/web/evidence/x12-workbench/nodes.png)与[订阅预览](../services/new-api/web/evidence/x12-workbench/preview.png)。截图只展示合成名称与路由标识；提交与页面源码对应。main 合入和真实服务联调留给维护者后续安排。
