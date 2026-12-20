@@ -31,10 +31,13 @@ var cprReadOnlyClient = &http.Client{
 	},
 }
 
-func ReadAccountEgressAccounts(ctx context.Context, page, pageSize int) (dto.AccountEgressPage[dto.AccountEgressAccount], error) {
-	result, err := readCPRList[dto.AccountEgressAccount](ctx, "/api/admin/accounts", page, pageSize)
+func ReadAccountEgressAccounts(ctx context.Context, page, pageSize int, status string) (dto.AccountEgressDirectory, error) {
+	result, err := readCPRList[dto.AccountEgressDirectory](ctx, "/api/admin/accounts", page, pageSize, status)
 	if err != nil {
 		return result, err
+	}
+	if result.Items == nil {
+		result.Items = []dto.AccountEgressAccount{}
 	}
 	// OAuth 导入可使用邮箱作为默认名称，管理列表统一展示稳定账号别名。
 	for i := range result.Items {
@@ -46,7 +49,11 @@ func ReadAccountEgressAccounts(ctx context.Context, page, pageSize int) (dto.Acc
 }
 
 func ReadAccountEgressProxies(ctx context.Context, page, pageSize int) (dto.AccountEgressPage[dto.AccountEgressProxy], error) {
-	return readCPRList[dto.AccountEgressProxy](ctx, "/api/admin/proxies", page, pageSize)
+	result, err := readCPRList[dto.AccountEgressPage[dto.AccountEgressProxy]](ctx, "/api/admin/proxies", page, pageSize, "")
+	if err == nil && result.Items == nil {
+		result.Items = []dto.AccountEgressProxy{}
+	}
+	return result, err
 }
 
 // readCPRAdminKey 只接受本机受保护的规则文件，凭据留在进程内存。
@@ -76,9 +83,12 @@ func readCPRAdminKey() (string, error) {
 	return key, nil
 }
 
-func readCPRList[T any](ctx context.Context, path string, page, pageSize int) (dto.AccountEgressPage[T], error) {
-	var result dto.AccountEgressPage[T]
+func readCPRList[T any](ctx context.Context, path string, page, pageSize int, status string) (T, error) {
+	var result T
 	query := url.Values{"page": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(pageSize)}}
+	if status != "" {
+		query.Set("status", status)
+	}
 	response, err := sendCPRAdmin(ctx, cprReadOnlyClient, http.MethodGet, path, query, nil)
 	if err != nil {
 		return result, ErrAccountEgressUnavailable
@@ -89,18 +99,14 @@ func readCPRList[T any](ctx context.Context, path string, page, pageSize int) (d
 	}
 	// 列表按白名单结构解码，CPR 的原始错误、地址和凭据保持在内部。
 	var envelope struct {
-		Code int                       `json:"code"`
-		Data *dto.AccountEgressPage[T] `json:"data"`
+		Code int `json:"code"`
+		Data *T  `json:"data"`
 	}
 	body := &io.LimitedReader{R: response.Body, N: (8 << 20) + 1}
 	if err := common.DecodeJsonBody(body, &envelope); err != nil || body.N == 0 || envelope.Code != http.StatusOK || envelope.Data == nil {
 		return result, ErrAccountEgressUnavailable
 	}
-	result = *envelope.Data
-	if result.Items == nil {
-		result.Items = []T{}
-	}
-	return result, nil
+	return *envelope.Data, nil
 }
 
 // 订阅预览要等 CPR 完成下载与解析，为它的 10 秒预算预留更长的总时限。

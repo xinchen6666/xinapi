@@ -398,4 +398,4 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。
 
-与真实账号、代理或页面有关的证据不要只保存于聊天或临时工具输出；整理脱敏材料到后续创建的 `docs/evidence/`，由本页索引。不要保存完整订阅URL、Cookie、OAuth回调code/state、节点密码或token转储。
+与真实账号、代理或页面有关的证据集中放在脱敏材料和浏览器验收路径中；脱敏材料归档到 `docs/evidence/` 并由本页索引。订阅 URL、Cookie、OAuth 回调 code/state、节点密码与 token 转储沿用私有存储边界。

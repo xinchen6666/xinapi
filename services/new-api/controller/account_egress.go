@@ -34,7 +34,14 @@ func GetAccountEgressAccounts(c *gin.Context) {
 	if !valid {
 		return
 	}
-	data, err := service.ReadAccountEgressAccounts(c.Request.Context(), page, pageSize)
+	status := c.Query("status")
+	switch status {
+	case "", "normal", "quota_paused", "quota_exhausted", "rate_limited", "disabled", "error":
+	default:
+		invalidAccountEgressRequest(c)
+		return
+	}
+	data, err := service.ReadAccountEgressAccounts(c.Request.Context(), page, pageSize, status)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Account and egress service is unavailable"))
 		return
