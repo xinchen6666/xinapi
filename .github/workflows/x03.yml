@@ -67,6 +67,7 @@ jobs:
           export XINAPI_CONFIG_DIR="$RUNNER_TEMP/xinapi-compose"
           python3 -B tools/init_compose.py --directory "$XINAPI_CONFIG_DIR"
           docker compose config --quiet
+          docker compose -f compose.yaml -f deploy/compose/small-host.yaml config --quiet
 
   new_api_checks:
     needs: changes

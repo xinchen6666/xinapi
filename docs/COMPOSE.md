@@ -29,6 +29,35 @@ docker compose ps
 
 默认入口 `http://127.0.0.1:3000`。其他宿主回环端口由 `XINAPI_PORT` 指定。本机 HTTP 方式适用于本机调试；完整安装与首次使用走 [单机 HTTPS 安装](INSTALL.md)。
 
+## 小内存主机
+
+约 2 GiB 的 Linux 主机可在基础配置上叠加[小内存配置](../deploy/compose/small-host.yaml)。五个容器的内存上限合计 1,536 MiB，按 2,048 MiB 计算还剩 512 MiB 供系统、Docker、反向代理及同机应用使用。先核对宿主的实际可用内存和其他服务峰值。各容器独立执行上限，单个容器耗尽预算时，即使其他服务仍有余量，也可能发生 OOM。
+
+| 服务 | 容器内存上限 | 进程与数据库设置 |
+| --- | ---: | --- |
+| PostgreSQL | 448 MiB | 30 条连接、64 MiB 共享缓冲。`work_mem` 每个排序等操作 2 MiB，维护 32 MiB，自动清理每进程 16 MiB，单条查询使用串行计划 |
+| New API | 320 MiB | 主库最多 8 条连接，最多 2 条空闲连接。Go 运行时软目标为 224 MiB |
+| CPR | 512 MiB | 主连接池最多 5 条，2 个 Mihomo 槽位和应用共享容器内存 |
+| Redis × 2 | 各 128 MiB | 各自 `maxmemory` 为 48 MiB，保持 AOF 和 `noeviction`，为分配器及持久化留余量 |
+
+### 选择配置
+
+按[安装手册](INSTALL.md#2-创建私有配置并启动五服务)设置项目名、镜像、私有目录和 Mihomo 路径。在首次启动前将 `COMPOSE_FILE` 改为下列值，后续管理命令也沿用同一组合。
+
+```bash
+export COMPOSE_FILE=compose.yaml:deploy/compose/mihomo.yaml:deploy/compose/small-host.yaml
+docker compose config --quiet
+python3 -B tools/start_compose.py --timeout 180
+```
+
+仅使用直连或自定义代理时，可使用 `compose.yaml:deploy/compose/small-host.yaml`。常规安装沿用原文件组合。小内存配置将 CPR 上限固定为 512 MiB，优先于示例环境中的 `XINAPI_CPR_MEMORY_LIMIT`。它使用仓库随附的 CPR 模板。已有自定义模板、额外服务或单独日志库的实例，需先核对池设置、并发和总预算，避免重复定义 `store.pool`。
+
+### 已有实例切换
+
+切换会重建数据库、缓存与应用容器，中断在途请求。安排维护时间，保留原项目名、配置目录、数据卷、镜像及 Mihomo 路径。先用原配置运行 `docker compose stop new-api cpr`，再按上节启用新组合。五服务就绪后，到账号详情核对受管路由，按原发布记录恢复需要确认的入口。用已授权成员完成一次实际请求后再开放流量。切回常规配置时，按相同步骤采用原文件组合。
+
+运行中可用 `docker compose stats --no-stream` 查看各服务内存，结合 `docker compose ps` 检查重启。两套 Redis 达到各自上限时会拒绝需要新增内存的写入，可能影响会话或调度。出现写入错误、持续取连接超时或 OOM 时，按具体服务重新评估预算。双槽均在使用时，新节点验证或换路准备需要先释放一个槽。五成员验证范围与测量方法见 [E049](VALIDATION.md#e049-x16-五服务小内存配置)。
+
 ## 两层管理员
 
 1. **团队管理员**使用 New API 的首次安装界面设置账号和口令。该身份管理 New API；团队成员仅使用 New API 入口。
