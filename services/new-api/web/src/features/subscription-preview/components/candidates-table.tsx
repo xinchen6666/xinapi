@@ -147,8 +147,8 @@ export function CandidatesTable(props: CandidatesTableProps) {
           let label = t('Skipped')
           if (row.original.parse_valid) {
             label = row.original.supported
-              ? t('Native HTTP/SOCKS')
-              : t('Mihomo pending')
+              ? t('Transport supported')
+              : t('Transport unavailable')
           }
           return (
             <StatusBadge variant='neutral' label={label} copyable={false} />

@@ -236,31 +236,24 @@ impl AccountGroupStore for PgAccountGroupRepository {
             .iter()
             .map(|group_id| group_id.as_str().to_owned())
             .collect::<Vec<_>>();
-        let rows = sqlx::query(
-            "select coalesce(proxy.enabled, true) as outbound_proxy_enabled, coalesce(proxy.max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(proxy.route_generation, 0) as outbound_proxy_route_generation, proxy.auto_location, proxy.detected_location_json, proxy.location_country, proxy.location_region, proxy.location_city, proxy.location_timezone, membership.account_group_id,
-                    account.id, account.provider_kind, account.name, account.notes, account.email,
-                    account.upstream_user_id, account.upstream_account_id, account.plan_type,
-                    account.authentication_kind, account.credential_revision, account.managed_egress_required, account.outbound_proxy_id, account.outbound_proxy_url,
-                    account.has_refresh_token, account.access_token_expires_at,
-                    account.next_refresh_at, account.enabled, account.quota_settings, account.quota_paused, account.auto_use_quota_credits, account.concurrency_limit,
-                    account.quota_observed_at, account.weight, account.model_access_json, account.credential_state, account.quota_access_state,
-                    account.quota_evidence, account.quota_access_observed_at,
-                    account.quota_reset_at, account.last_error_reason,
-                    account.last_error_message, account.credential_observed_at,
-                    account.created_at, account.updated_at,
-                    settings.max_concurrent_per_account
+        let rows = sqlx::query(concat!(
+            "select ",
+            super::provider_accounts::account_summary_columns!(),
+            ", membership.account_group_id, settings.max_concurrent_per_account
                from account_group_accounts membership
-               join provider_accounts account on account.id = membership.provider_account_id
-               left join outbound_proxies proxy on proxy.id = account.outbound_proxy_id
+               join provider_accounts a on a.id = membership.provider_account_id
+               left join outbound_proxies p on p.id = a.outbound_proxy_id
                cross join runtime_settings settings
               where settings.id = 1
                 and membership.account_group_id = any($1::text[])
-              order by membership.account_group_id, membership.provider_account_id",
-        )
+              order by membership.account_group_id, membership.provider_account_id"
+        ))
         .bind(group_ids)
         .fetch_all(&self.pool)
         .await
-        .map_err(|source| admin_store_error(ENTITY, unavailable("load account group members", source)))?;
+        .map_err(|source| {
+            admin_store_error(ENTITY, unavailable("load account group members", source))
+        })?;
         rows.into_iter()
             .map(|row| {
                 let group_id = AccountGroupId::new(

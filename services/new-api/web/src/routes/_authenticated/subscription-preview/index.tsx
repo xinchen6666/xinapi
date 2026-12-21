@@ -22,7 +22,7 @@ export const Route = createFileRoute('/_authenticated/subscription-preview/')({
   beforeLoad: () => {
     throw redirect({
       to: '/account-egress',
-      search: { section: 'sources' },
+      search: { section: 'preview' },
       replace: true,
     })
   },

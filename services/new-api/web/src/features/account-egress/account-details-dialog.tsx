@@ -53,6 +53,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import { AccountGroupEditor } from './account-group-editor'
+import { AccountStatusBadge } from './account-status'
 import {
   getAccountDetail,
   getManagedRoute,
@@ -153,12 +154,25 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
           return refreshAccountQuota(accountId)
       }
     },
-    onSuccess: (latest, command) => {
+    onSuccess: async (latest, command) => {
+      await queryClient.cancelQueries({ queryKey: detailKey, exact: true })
       queryClient.setQueryData(detailKey, latest)
       if (command.kind === 'groups') setEditGroups(null)
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ['account-egress', userId] }),
+    onSettled: (latest) =>
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['account-egress', userId, 'accounts', sessionId],
+        }),
+        ...(latest
+          ? []
+          : [
+              queryClient.invalidateQueries({
+                queryKey: detailKey,
+                exact: true,
+              }),
+            ]),
+      ]),
     networkMode: 'always',
     retry: false,
     gcTime: 0,
@@ -320,12 +334,10 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
             <div>
               <dt>{t('Status')}</dt>
               <dd>
-                <Badge variant='outline'>
-                  <AccountStatus
-                    status={account.status}
-                    enabled={account.enabled}
-                  />
-                </Badge>
+                <AccountStatusBadge
+                  status={account.status}
+                  enabled={account.enabled}
+                />
               </dd>
             </div>
             <div>
@@ -532,27 +544,6 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
         )}
     </>
   )
-}
-
-function AccountStatus(props: { status: string; enabled: boolean }) {
-  const { t } = useTranslation()
-  if (!props.enabled) return t('Disabled')
-  switch (props.status) {
-    case 'normal':
-      return t('Normal')
-    case 'quota_paused':
-      return t('Quota paused')
-    case 'quota_exhausted':
-      return t('Quota exhausted')
-    case 'rate_limited':
-      return t('Rate limited')
-    case 'disabled':
-      return t('Disabled')
-    case 'error':
-      return t('Error')
-    default:
-      return t('Unknown')
-  }
 }
 
 function AccountQuota(props: {

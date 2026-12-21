@@ -70,7 +70,9 @@ export function PreviewConfirmation(props: PreviewConfirmationProps) {
             {props.selectedRows.map((row) => (
               <li key={row.id} className='break-all'>
                 {row.name || '—'} · {row.protocol} ·{' '}
-                {row.supported ? t('Native HTTP/SOCKS') : t('Mihomo pending')}
+                {row.supported
+                  ? t('Transport supported')
+                  : t('Transport unavailable')}
               </li>
             ))}
           </ul>

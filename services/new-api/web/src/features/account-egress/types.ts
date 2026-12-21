@@ -18,6 +18,16 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { AccountEgressMode } from '@/features/account-authorization/types'
 
+export type AccountSummary = {
+  total: number
+  normal: number
+  quotaPaused: number
+  quotaExhausted: number
+  rateLimited: number
+  disabled: number
+  error: number
+}
+
 export type Account = {
   id: string
   name: string

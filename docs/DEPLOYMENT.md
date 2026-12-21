@@ -22,7 +22,7 @@ X08 入口由账号或授权预留项独立拥有，只监听 CPR 回环地址�
 
 `CPR_ENGINE_MAX` 默认为2，取值1–4；`CPR_ENGINE_PORT_BASE`／`CPR_ENGINE_PORT_SPAN` 默认为24000／200，范围为高端口连续偶数跨度；`CPR_ENGINE_START_TIMEOUT_MS` 默认为15000，范围1000–30000。启动预算覆盖排队和制品校验，取消后监督任务继续回收。每入口 stdout/stderr 各保留至多1MiB，超额输出持续排空。
 
-Compose 默认设置 `XINAPI_CPR_MEMORY_LIMIT=1g`、`XINAPI_CPR_CPU_LIMIT=2.0` 与256个PID；此预算覆盖整个CPR容器。实例容量结论以[修复验证](worklog/X08-fix.md)的单／双实例观测为准，4实例及持续压力留待验证。
+常规 Compose 的 CPR 容器默认使用 `XINAPI_CPR_MEMORY_LIMIT=1g`、`XINAPI_CPR_CPU_LIMIT=2.0` 和 256 个 PID。面向约 2 GiB 主机的[可选配置](COMPOSE.md#小内存主机)将 CPR 上限设为 512 MiB，包含两个受管引擎。单／双实例早期观测见[引擎记录](worklog/X08-fix.md)，五成员短时并发和双引擎联调见 [E049](VALIDATION.md#e049-x16-五服务小内存配置)。四实例与长期高负载仍待单独评估。
 
 入口登记位于运行数据卷 `engines/entries.json`，保存稳定端口、归属、批准版本与私有入口凭据，文件0600、目录0700。升级把v1节点登记转为端口占位，owner为空，原端口继续保留；新账号或预留项建立独立入口。登记缺失、损坏或写失败时拒绝分配，保留原文件供恢复。凭据留在受限服务端目录，API只返回公开观测。Mihomo按[制品登记](../third_party/mihomo.lock.json)由部署者提供只读挂载，许可与对应源码资料见[上游清单](UPSTREAM.md)。
 

@@ -43,7 +43,11 @@ import {
   previewErrorCode,
 } from './lib/subscription-preview'
 
-export function SubscriptionPreview(props: { onReadDenied: () => void }) {
+export function SubscriptionPreview(props: {
+  preview: boolean
+  onPreviewChange: (preview: boolean) => void
+  onReadDenied: () => void
+}) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.auth.user)
   const [source, setSource] = useState('')
@@ -88,13 +92,19 @@ export function SubscriptionPreview(props: { onReadDenied: () => void }) {
 
   return (
     <Tabs
-      defaultValue={canManageSources ? 'preview' : 'sources'}
+      value={props.preview && canManageSources ? 'preview' : 'sources'}
+      onValueChange={(value) => props.onPreviewChange(value === 'preview')}
       className='min-h-0'
     >
-      <TabsList aria-label={t('Subscription workspace')}>
-        <TabsTrigger value='preview'>{t('Subscription Preview')}</TabsTrigger>
-        <TabsTrigger value='sources'>{t('Source management')}</TabsTrigger>
-      </TabsList>
+      {canManageSources && (
+        <TabsList
+          aria-label={t('Subscription workspace')}
+          className='h-auto! max-w-full flex-wrap'
+        >
+          <TabsTrigger value='sources'>{t('Source management')}</TabsTrigger>
+          <TabsTrigger value='preview'>{t('Subscription Preview')}</TabsTrigger>
+        </TabsList>
+      )}
       <TabsContent value='sources'>
         <SourceManagement onReadDenied={props.onReadDenied} />
       </TabsContent>

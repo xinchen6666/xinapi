@@ -106,27 +106,19 @@ impl PgProviderAccountRepository {
         account_ids: Option<&[&str]>,
         omissions: Option<&gateway_core::account::AccountCatalogOmissions>,
     ) -> StoreResult<Vec<ProviderAccountSummary>> {
-        let mut query = sqlx::QueryBuilder::<Postgres>::new(
-            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
-                    upstream_account_id, plan_type, authentication_kind, credential_revision, has_refresh_token,
-                    access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
-                    credential_observed_at, quota_access_state, quota_evidence,
-                    quota_access_observed_at, quota_reset_at,
-                    quota_observed_at, last_error_reason, last_error_message, created_at, updated_at
-             from provider_accounts
-             left join (select id as location_proxy_id, enabled as proxy_enabled, max_websocket_connections, route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone from outbound_proxies) proxy_location
-               on outbound_proxy_id = location_proxy_id
-             where true",
-        );
+        let mut query =
+            sqlx::QueryBuilder::<Postgres>::new(concat!(account_select!(), "where true"));
         if let Some(provider_kind) = provider_kind {
-            query.push(" and provider_kind = ").push_bind(provider_kind);
+            query
+                .push(" and a.provider_kind = ")
+                .push_bind(provider_kind);
         }
         if !include_disabled {
-            query.push(" and enabled");
+            query.push(" and a.enabled");
         }
         if let Some(account_ids) = account_ids {
             query
-                .push(" and id = any(")
+                .push(" and a.id = any(")
                 .push_bind(account_ids)
                 .push("::text[])");
         }
@@ -141,13 +133,20 @@ impl PgProviderAccountRepository {
                 .iter()
                 .map(|id| id.as_str())
                 .collect::<Vec<_>>();
-            query.push(" and not exists (select 1 from provider_account_model_catalogs c
-                where c.account_id=provider_accounts.id and c.credential_revision=provider_accounts.credential_revision
-                and c.plan_type is not distinct from provider_accounts.plan_type and c.document_hash=any(")
-                .push_bind(hashes).push("::bytea[]) and c.observed_at <= ").push_bind(DateTime::<Utc>::from(omit.as_of))
-                .push(" and not (c.account_id=any(").push_bind(exceptions).push("::text[])))");
+            query
+                .push(
+                    " and not exists (select 1 from provider_account_model_catalogs c
+                where c.account_id=a.id and c.credential_revision=a.credential_revision
+                and c.plan_type is not distinct from a.plan_type and c.document_hash=any(",
+                )
+                .push_bind(hashes)
+                .push("::bytea[]) and c.observed_at <= ")
+                .push_bind(DateTime::<Utc>::from(omit.as_of))
+                .push(" and not (c.account_id=any(")
+                .push_bind(exceptions)
+                .push("::text[])))");
         }
-        query.push(" order by provider_kind, name, id");
+        query.push(" order by a.provider_kind, a.name, a.id");
         let rows = query
             .build()
             .fetch_all(&self.pool)
@@ -204,21 +203,13 @@ impl ProviderAccountRepository for PgProviderAccountRepository {
         if limit <= 0 {
             return Err(invalid("plugin account page limit must be positive"));
         }
-        let rows = sqlx::query(
-            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
-                    upstream_account_id, plan_type, authentication_kind, credential_revision, has_refresh_token,
-                    access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
-                    credential_observed_at, quota_access_state, quota_evidence,
-                    quota_access_observed_at, quota_reset_at,
-                    quota_observed_at, last_error_reason, last_error_message, created_at, updated_at
-               from provider_accounts
-               left join (select id as location_proxy_id, enabled as proxy_enabled, max_websocket_connections, route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone from outbound_proxies) proxy_location
-                 on outbound_proxy_id = location_proxy_id
-              where ($1::text is null or provider_kind = $1)
-                and ($2::text is null or id > $2)
-              order by id
-              limit $3",
-        )
+        let rows = sqlx::query(concat!(
+            account_select!(),
+            "where ($1::text is null or a.provider_kind = $1)
+               and ($2::text is null or a.id > $2)
+             order by a.id
+             limit $3"
+        ))
         .bind(provider_kind)
         .bind(cursor)
         .bind(limit)
@@ -1338,23 +1329,15 @@ impl PgProviderAccountRepository {
             .iter()
             .map(AccountGroupId::as_str)
             .collect::<Vec<_>>();
-        let rows = sqlx::query(
-            "select coalesce(proxy_enabled, true) as outbound_proxy_enabled, coalesce(max_websocket_connections, 0) as outbound_proxy_max_websocket_connections, coalesce(route_generation, 0) as outbound_proxy_route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone, egress_mode, egress_generation, managed_egress_required, outbound_proxy_id, outbound_proxy_url, id, provider_kind, name, notes, email, upstream_user_id,
-                    upstream_account_id, plan_type, authentication_kind, credential_revision, has_refresh_token,
-                    access_token_expires_at, next_refresh_at, enabled, quota_settings, quota_paused, auto_use_quota_credits, concurrency_limit, weight, model_access_json, credential_state,
-                    credential_observed_at, quota_access_state, quota_evidence,
-                    quota_access_observed_at, quota_reset_at,
-                    quota_observed_at, last_error_reason, last_error_message, created_at, updated_at
-               from provider_accounts
-               left join (select id as location_proxy_id, enabled as proxy_enabled, max_websocket_connections, route_generation, auto_location, detected_location_json, location_country, location_region, location_city, location_timezone from outbound_proxies) proxy_location
-                 on outbound_proxy_id = location_proxy_id
-              where id = any($1::text[]) and exists (
+        let rows = sqlx::query(concat!(
+            account_select!(),
+            "where a.id = any($1::text[]) and exists (
                 select 1 from account_group_accounts membership
                 join account_groups account_group on account_group.id = membership.account_group_id
-                where membership.provider_account_id = provider_accounts.id
+                where membership.provider_account_id = a.id
                   and account_group.enabled and account_group.id = any($2::text[])
-              ) order by id",
-        )
+             ) order by a.id"
+        ))
         .bind(account_ids)
         .bind(group_ids)
         .fetch_all(&self.pool)

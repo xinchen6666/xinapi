@@ -19,17 +19,22 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
-import type { Account, EgressProxy, ListPage } from './types'
+import type { Account, AccountSummary, EgressProxy, ListPage } from './types'
 
 export async function getAccounts(
   page: number,
   pageSize: number,
-  signal: AbortSignal
-): Promise<ListPage<Account>> {
-  const response = await api.get<{ success: boolean; data: ListPage<Account> }>(
-    '/api/account-egress/accounts',
-    { params: { page, pageSize }, signal, disableDuplicate: true }
-  )
+  signal: AbortSignal,
+  status?: string
+) {
+  const response = await api.get<{
+    success: boolean
+    data: ListPage<Account> & { summary?: AccountSummary }
+  }>('/api/account-egress/accounts', {
+    params: { page, pageSize, status: status || undefined },
+    signal,
+    disableDuplicate: true,
+  })
   return requireServerSuccess(response.data).data
 }
 

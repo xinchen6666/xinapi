@@ -63,7 +63,7 @@ export function PreviewResult(props: PreviewResultProps) {
       <PreviewSummary preview={props.preview} />
       <p className='text-muted-foreground text-sm'>
         {t(
-          'Parse validity describes connection metadata. Native HTTP/SOCKS support and Mihomo integration describe transport capability.'
+          'Parsing checks the format. Verify connectivity after approving a supported node.'
         )}
       </p>
       {requiresConfirmation && (

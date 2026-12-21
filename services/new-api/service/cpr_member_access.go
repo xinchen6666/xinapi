@@ -101,8 +101,8 @@ func openCprMemberKey(access *model.CprMemberAccess) (string, error) {
 }
 
 // CprMemberCredential 解封当前成员的专属凭据，每次通过主库读取。
-func CprMemberCredential(userID int) (key string, revision int64, keyID string, err error) {
-	access, err := model.GetActiveCprMemberAccess(userID)
+func CprMemberCredential(ctx context.Context, userID int) (key string, revision int64, keyID string, err error) {
+	access, err := model.GetActiveCprMemberAccess(ctx, userID)
 	if err != nil {
 		return "", 0, "", err
 	}

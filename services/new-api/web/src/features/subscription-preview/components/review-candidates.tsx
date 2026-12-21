@@ -99,7 +99,9 @@ export function ReviewCandidates(props: Props) {
         accessorKey: 'supported',
         header: t('Transport'),
         cell: ({ row }) =>
-          row.original.supported ? t('Native HTTP/SOCKS') : t('Mihomo pending'),
+          row.original.supported
+            ? t('Transport supported')
+            : t('Transport unavailable'),
       },
       {
         id: 'identity',
@@ -181,6 +183,8 @@ export function ReviewCandidates(props: Props) {
       table={table}
       columns={columns}
       fixedHeight={false}
+      paginationInFooter={false}
+      showPagination={table.getPageCount() > 1}
       emptyTitle={t('The preview found no nodes in this subscription')}
       toolbar={
         props.canWrite ? (

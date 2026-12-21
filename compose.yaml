@@ -15,6 +15,8 @@ x-redis: &redis
     - |
       exec docker-entrypoint.sh redis-server - <<EOF
       appendonly yes
+      maxmemory $${XINAPI_REDIS_MAXMEMORY:-0}
+      maxmemory-policy noeviction
       requirepass $${REDIS_PASSWORD:?}
       EOF
 
@@ -31,8 +33,9 @@ services:
           echo 'Incomplete xinapi cluster initialization; preserve volume and original credentials. See docs/COMPOSE.md for preserved-volume repair.' >&2
           exit 1
         fi
-        exec docker-entrypoint.sh postgres
-
+        exec docker-entrypoint.sh "$$@"
+      - xinapi-postgres
+    command: [postgres]
     environment:
       POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
     volumes:

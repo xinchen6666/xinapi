@@ -16,11 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Download01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { DataTableBulkActions } from '@/components/data-table'
+import { DataTableBulkActions, TruncatedCell } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AccountCredentialExportDialog } from '@/features/account-authorization/components/account-credential-export-dialog'
@@ -34,19 +36,11 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import { AccountDetailsDialog } from './account-details-dialog'
+import { AccountStatusBadge } from './account-status'
 import { getAccounts } from './api'
 import type { AccountOAuthTarget } from './oauth-types'
 import { ReadOnlyList } from './read-only-list'
 import type { Account } from './types'
-
-const STATUS_LABELS: Record<string, string> = {
-  normal: 'Normal',
-  quota_paused: 'Quota paused',
-  quota_exhausted: 'Quota exhausted',
-  rate_limited: 'Rate limited',
-  disabled: 'Disabled',
-  error: 'Error',
-}
 
 type Props = {
   userId: number
@@ -69,19 +63,35 @@ export function AccountTable(props: Props) {
     {
       accessorKey: 'name',
       header: t('Name'),
-      size: 200,
+      size: 220,
       meta: { mobileTitle: true },
+      enableHiding: false,
+      cell: ({ row }) => (
+        <div className='flex min-w-0 flex-col items-start gap-0.5'>
+          <Button
+            variant='link'
+            size='sm'
+            className='h-auto max-w-full px-0 text-start break-all whitespace-normal'
+            onClick={() => setDetails(row.original)}
+          >
+            {row.original.name}
+          </Button>
+          <span data-table-text='secondary' className='text-muted-foreground'>
+            {row.original.provider}
+          </span>
+        </div>
+      ),
     },
-    { accessorKey: 'provider', header: t('Provider') },
     {
       accessorKey: 'status',
       header: t('Status'),
-      cell: ({ row }) => t(STATUS_LABELS[row.original.status] ?? 'Unknown'),
-    },
-    {
-      accessorKey: 'enabled',
-      header: t('Enabled'),
-      cell: ({ row }) => (row.original.enabled ? t('Yes') : t('No')),
+      meta: { mobileBadge: true },
+      cell: ({ row }) => (
+        <AccountStatusBadge
+          status={row.original.status}
+          enabled={row.original.enabled}
+        />
+      ),
     },
     {
       accessorKey: 'planType',
@@ -91,11 +101,30 @@ export function AccountTable(props: Props) {
     {
       accessorKey: 'egressMode',
       header: t('Account egress'),
-      cell: ({ row }) => <EgressModeLabel mode={row.original.egressMode} />,
+      size: 180,
+      cell: ({ row }) => (
+        <div className='flex min-w-0 flex-col gap-0.5'>
+          <span className='whitespace-normal'>
+            <EgressModeLabel mode={row.original.egressMode} />
+          </span>
+          {row.original.outboundProxyId && (
+            <TruncatedCell
+              className='text-muted-foreground max-w-36 font-mono'
+              tooltipContent={row.original.outboundProxyId}
+              tabIndex={0}
+            >
+              <span data-table-text='secondary'>
+                {row.original.outboundProxyId}
+              </span>
+            </TruncatedCell>
+          )}
+        </div>
+      ),
     },
     {
       accessorKey: 'hasLoginCredentials',
       header: t('Automatic relogin credentials'),
+      size: 185,
       cell: ({ row }) => {
         if (row.original.hasLoginCredentials == null) return '—'
         return row.original.hasLoginCredentials
@@ -104,31 +133,28 @@ export function AccountTable(props: Props) {
       },
     },
     {
-      accessorKey: 'outboundProxyId',
-      header: t('Egress ID'),
-      cell: ({ row }) => (
-        <span className='break-all'>{row.original.outboundProxyId ?? '—'}</span>
-      ),
-    },
-    {
-      id: 'details',
+      id: 'actions',
+      meta: { pinned: 'right' },
       header: t('Actions'),
       cell: ({ row }) => (
-        <div className='flex flex-wrap gap-2'>
+        <div className='flex items-center justify-end gap-1.5'>
           <Button
             variant='outline'
             size='sm'
+            aria-label={`${t('Open account details')} · ${row.original.name}`}
             onClick={() => setDetails(row.original)}
           >
-            {t('Open account details')}
+            {t('Details')}
           </Button>
           {canAuthorize && accountSupportsCredentialExport(row.original) && (
             <Button
-              variant='outline'
-              size='sm'
+              variant='ghost'
+              size='icon-sm'
+              title={t('Export credentials')}
+              aria-label={`${t('Export credentials')} · ${row.original.name}`}
               onClick={() => setExporting([row.original])}
             >
-              {t('Export credentials')}
+              <HugeiconsIcon icon={Download01Icon} aria-hidden='true' />
             </Button>
           )}
         </div>
@@ -140,6 +166,7 @@ export function AccountTable(props: Props) {
       id: 'select',
       header: ({ table }) => (
         <Checkbox
+          disabled={!table.getRowModel().rows.some((row) => row.getCanSelect())}
           checked={table.getIsAllPageRowsSelected()}
           indeterminate={table.getIsSomePageRowsSelected()}
           onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
@@ -151,7 +178,7 @@ export function AccountTable(props: Props) {
           checked={row.getIsSelected()}
           disabled={!row.getCanSelect()}
           onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label={t('Select row')}
+          aria-label={t('Select {{name}}', { name: row.original.name })}
         />
       ),
       enableSorting: false,

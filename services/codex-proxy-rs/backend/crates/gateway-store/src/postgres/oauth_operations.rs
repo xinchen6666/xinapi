@@ -18,6 +18,8 @@ use gateway_admin::{
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
+use super::subscription_sources::SourceIdentity;
+
 #[derive(Clone)]
 pub struct PgOAuthOperationStore {
     pool: PgPool,
@@ -201,29 +203,37 @@ async fn set_cancelled(
 pub(crate) async fn validate_frozen(
     tx: &mut Transaction<'_, Postgres>,
     row: &OperationRow,
-) -> AdminStoreResult<()> {
+) -> AdminStoreResult<Option<SourceIdentity>> {
     if row.expires_at <= Utc::now() || (row.egress_mode != "inherit" && row.route_generation <= 0) {
         return Err(conflict());
     }
-    if row.egress_mode == "subscription_node" {
+    let frozen_source = if row.egress_mode == "subscription_node" {
         let node = row.node.as_ref().ok_or_else(conflict)?;
         if matches!(row.phase.as_str(), "pending" | "completing")
             && !row.observation.as_ref().is_some_and(|value| value.success)
         {
             return Err(conflict());
         }
-        let revision: Option<i64> =
-            sqlx::query_scalar("select revision from subscription_sources where id=$1 for share")
-                .bind(id(&node.source_id)?)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(unavailable)?;
-        if revision != Some(row.expected_source_revision) {
+        // 同一条加锁查询同时提供版本校验与来源缓存所需的行身份
+        let source = sqlx::query_as::<_, SourceIdentity>(
+            "select id, revision, xmin::text as transaction_id, ctid::text as tuple_id
+               from subscription_sources where id=$1 for share",
+        )
+        .bind(id(&node.source_id)?)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(conflict)?;
+        if source.revision != row.expected_source_revision {
             return Err(conflict());
         }
-    } else if row.node.is_some() || row.expected_source_revision != 0 || row.observation.is_some() {
-        return Err(conflict());
-    }
+        Some(source)
+    } else {
+        if row.node.is_some() || row.expected_source_revision != 0 || row.observation.is_some() {
+            return Err(conflict());
+        }
+        None
+    };
     match row.egress_mode.as_str() {
         "direct"
             if row.endpoint_url.as_deref() != Some("direct://")
@@ -282,7 +292,7 @@ pub(crate) async fn validate_frozen(
             return Err(conflict());
         }
     }
-    Ok(())
+    Ok(frozen_source)
 }
 #[async_trait]
 impl OAuthOperationStore for PgOAuthOperationStore {
@@ -320,16 +330,31 @@ impl OAuthOperationStore for PgOAuthOperationStore {
         operation_id: &str,
         owner: &MutationActor,
     ) -> AdminStoreResult<Option<OAuthOperation>> {
-        let row: Option<OperationRow> =
-            sqlx::query_as("select * from managed_oauth_operations where operation_id=$1")
-                .bind(id(operation_id)?)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        #[derive(sqlx::FromRow)]
+        struct OperationWithReceipt {
+            #[sqlx(flatten)]
+            operation: OperationRow,
+            receipt_confirmed: bool,
+        }
+
+        // 操作阶段与回执使用同一条语句的可见数据，避免读到两个时刻的结果
+        let row = sqlx::query_as::<_, OperationWithReceipt>(
+            "select o.*, case when o.phase='completed' then exists (
+                 select 1 from provider_authorization_receipts r
+                  where r.provider_kind=o.provider_kind and r.flow_digest=o.receipt_flow_digest
+                    and r.owner_digest=o.receipt_owner_digest and r.expires_at>now()
+                    and jsonb_array_length(r.accounts_json)=1
+                    and r.accounts_json->0->>'account_id'=o.planned_account_id
+             ) else false end as receipt_confirmed
+             from managed_oauth_operations o where o.operation_id=$1",
+        )
+        .bind(id(operation_id)?)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
         let Some(row) = row else { return Ok(None) };
-        row.check_owner(owner)?;
-        let confirmed:bool=sqlx::query_scalar("select exists(select 1 from managed_oauth_operations o join provider_authorization_receipts r on r.provider_kind=o.provider_kind and r.flow_digest=o.receipt_flow_digest and r.owner_digest=o.receipt_owner_digest where o.operation_id=$1 and o.phase='completed' and r.expires_at>now() and jsonb_array_length(r.accounts_json)=1 and r.accounts_json->0->>'account_id'=o.planned_account_id)").bind(row.operation_id).fetch_one(&self.pool).await.map_err(unavailable)?;
-        Ok(Some(row.view(confirmed)?))
+        row.operation.check_owner(owner)?;
+        Ok(Some(row.operation.view(row.receipt_confirmed)?))
     }
     async fn endpoint(
         &self,

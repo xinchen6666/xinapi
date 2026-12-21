@@ -1,6 +1,6 @@
 # 验收矩阵与证据
 
-更新：2026-11-25 UTC。前半部分是待执行验收，后半部分才是实际记录。状态权威为 [STATUS](STATUS.md)。本轮没有执行业务构建、代理内核、真实账号、支付或端到端测试。
+更新于 2026-12-16 UTC。前半部分列出业务场景，后半部分记录实际执行结果。任务进度见 [STATUS](STATUS.md)，账号组出口读取的最新验证见 [E045](#e045-x12-共用账号摘要与出口回归)。
 
 ## 待执行验收矩阵
 
@@ -26,8 +26,9 @@
 | V18 公网与浏览器 | X15 | 每账号双栈观测符合预期；漂移可报告/停发；授权浏览器与服务端路径分别测量，不能仅验服务器 |
 | V19 恢复 | X17 | 数据库/秘密/配置恢复后绑定、成员权限和版本一致；升级失败可恢复已知版本 |
 | V20 交付 | X16、X18 | 启动说明可复现、内部管理端口不公开、制品版本可核验、许可与修改信息随交付提供 |
+| V21 账号组出口读取 | X12 | 在 PostgreSQL 核对继承、直连、自定义代理和订阅节点的成员分页、账号摘要与详情，区分主动解绑后的直连和代理删除后的停发，根 CI 逐项运行对应回归 |
 
-这些是未来验收项，当前均为 `not_run`，不是“测试失败”。每个测试记录应注明模拟或真实环境、提交版本、观察到的结果与未覆盖范围。
+各场景的执行情况以对应的实际记录为准。`not_run` 表示待执行。记录中区分受控环境与真实环境，并注明验证版本、观察结果与覆盖范围。
 
 ## 实际记录
 
@@ -368,6 +369,18 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 前端类型与构建、Go 生产构建、Rust release 优化编译、格式和 Admin／Host 严格 Clippy 通过；直接调用生产模块的一次性验证覆盖 ECH 透传、等价默认字段和错误选项拒绝。独立源码复核通过，正式测试文件保持原样。
 - 官方 OAuth、实际模型目录、成员渠道和真实模型首用留给账号持有人接手；5 人属于计划使用规模，持续容量尚待实际观察。
 
+### E049 X16 五服务小内存配置
+
+2026-12-17（Asia/Shanghai），lead 在约 8 GiB 的 Linux amd64 开发机上运行两个隔离 Compose 项目。使用 Docker 29.1.3、Compose 2.40.3、PostgreSQL 18.7、Redis 8.10.3、Mihomo 1.19.33 和 `x11-auth-center-candidate-linux-amd64` 版 New API、CPR 镜像。两条受管路由各有一个实际引擎。成员、账号、节点、证书和模型响应均为自造数据。客户端与上游运行在独立容器中，所有流量限制在内部网络。
+
+- 使用 `tools/init_compose.py` 创建独立配置，运行 `docker compose config --quiet` 和 `python3 -B tools/start_compose.py`。常规和小内存配置均从空卷完成初始化。带示例环境或带 Mihomo 的小内存配置均解析出 1,536 MiB 的五服务总上限。常规配置保留 PostgreSQL 100 条连接、128 MiB 共享缓冲和 Redis 原有内存策略。
+- 同一数据卷、同一对镜像和相同成员分组下，先按常规配置运行，再切换到小内存配置。每轮先用 5 个成员分别核对出口，再并发发送 5 个 JSON、5 个 SSE 请求和 5 条 WebSocket 各 6 轮请求。自造上游每轮延时 4 秒。两组各 40 次均完成，上游各收到 40 次经过指定出口的请求。
+- 从五个服务的 cgroup v2 读取 `memory.current` 和 `memory.stat` 中的 `anon`，逐次求和再取采样最大值。两轮分别采样 68 和 69 次。合计占用分别为 348.67 和 212.11 MiB，其中匿名内存分别为 286.62 和 168.56 MiB。采样受启动时长、文件缓存归属及后台任务影响。计数范围排除联调客户端、上游、宿主及反代。
+- 隔离库管理员从 `pg_stat_activity` 按库统计客户端连接。常规配置下 New API 和 CPR 的采样最高值分别为 10 和 15，小内存配置下为 4 和 5。两轮五服务 `memory.events` 的 `max` 与 `oom_kill` 均为 0。切换保留 5 位成员的授权记录、2 个账号及 2 条路由。按已发布操作恢复入口后，节点和出口代次保持原值。
+- 在独立小内存项目中，5 条 WebSocket 各保持约 121 秒，每条连续完成 12 轮，受管出口共转发 60 次。新建与再启动均经五服务就绪检查。两套 Redis 均启用 AOF，最后写入状态为 `ok`，驱逐数为 0。
+
+详细步骤见 [X16 日志](worklog/X16.md#五服务小内存配置)。上述结果用于短时容量评估。目标主机上的同机负载、真实模型响应、大上下文及长时间运行留待专项验证。更换应用镜像、调整连接池或增加引擎时需复测。
+
 ### E041 X11：官方登录与 Token 双入口
 
 - [修订日志](worklog/X11-account-access.md)和[结果](evidence/X11-account-access.json)记录链接重读、取消终态、到期状态、Token 实际上游验证与账号固定出口提交。会话隔离、匿名与跨站拒绝、错误 Token 清理通过。
@@ -394,8 +407,70 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 集成分支现场复验通过：`CI_BASE=origin/main python3 -B tools/check_ci.py check`、15 项既有工具回归、Python 登录器语法检查、Rust 1.99.1 的全工作区 Rustfmt、Go 1.26.10 的 11 文件格式检查；Bun 1.4.4 的 1,557 文件类型检查、34 文件 lint 与 52 项已有前端回归均通过。
 - Python 登录器从集成工作树加载代码，复用隔离 HTTPS／CONNECT 测试环境，64 项通过；外部认证使用自造数据。适配轮次未重建完整镜像，真实第三方账户及生产部署分别待安排。详情见[工作日志](worklog/X11-auth-center.md)。
 
+### E044 X12：账号组出口事实读取
+
+- 2026-12-13（UTC），lead 使用隔离 PostgreSQL 18.7 临时 schema，应用 CPR 50 个迁移。Prepared original / fixed member queries 各返回两个成员；原版列集缺少 `egress_mode` 与 `egress_generation`，修复版保留两列，并读取到 OpenAI 测试账号 `direct / 1 / direct://` 与 xAI 测试账号 `inherit / 0`。事务已回滚，环境使用自造账号与本地测试凭据。
+- Rust 1.99.1 `cargo fmt --all --check` 通过；根项目链接和凭据检查通过，内部链接 464 项、凭据扫描 8 个变更文件零命中；根项目选择器及文档规则回归 15 项通过。
+- 本机 Rust 1.99.1 `cargo test --locked --offline -p gateway-store --test main postgres::account_groups::groups_aggregate_cross_provider_members_and_key_bindings_without_multiplication -- --exact` 使用已缓存依赖和隔离 PostgreSQL 18.7 成功运行 1 条，1 passed、0 failed，profile 复用编译产物耗时 2.03 秒，测试 1.33 秒。
+- 根 Actions [运行 49124724626](https://github.com/xinchen6666/xinapi/actions/runs/49124724626)，提交 `9eeb8461c8cc0ab002b6550b41a301c92c4a9b86`，质量、New API 权限与 CPR 作业全部成功。固定 PostgreSQL 18.7 服务执行账号组回归，实际 `running 1 test`、`1 passed; 0 failed`；Rust 测试 profile 编译 2 分 16 秒，测试本身 0.47 秒。
+- 分支 `task/X12-account-group-read` 与草稿 [PR #26](https://github.com/xinchen6666/xinapi/pull/26) 已推送。功能证据适用于上述提交；页面、真实账号与生产部署均属于本次范围外。
+
+### E045 X12 共用账号摘要与出口回归
+
+- 2026-12-16 UTC，lead 在 `task/X12-account-projections` 使用 Rust 1.99.1、隔离 PostgreSQL 18.7、Redis 8.10.3 和自造数据执行 `cargo test --locked --offline -p gateway-store --test main -- postgres::account_groups:: postgres::provider_accounts:: postgres::proxies:: --test-threads 2`，100 项通过，0 项失败，0 项忽略，耗时 116.45 秒。
+- 四种出口覆盖账号列表、详情和分组分页。切换到直连后保留凭据版本并递增出口代次。删除共享代理后，原自定义代理账号的摘要返回阻止发送状态。测试覆盖存储层，实际外部网络请求另行验证。
+- 在 Rust 容器执行根工作流的 PostgreSQL 步骤，使用私有容器网络和离线依赖。六个指定用例逐条匹配名称、运行数量和成功结果，均包含在上面的 100 项中。工作区 Rustfmt、Store 全目标全特性严格 Clippy 及 15 项根项目工具回归通过。
+- 在另一组独立 PostgreSQL 18.7、Redis 8.10.3 容器中，使用 PostgreSQL 18.7 客户端和临时测试凭据执行 `cargo test --locked --offline -p gateway-store --test main -- --test-threads 2 --quiet`。530 项全部通过，失败、忽略和过滤各 0 项，耗时 370.59 秒。上述 100 项和其中的六项 CI 用例均计入这 530 项。
+- [草稿 PR #27](https://github.com/xinchen6666/xinapi/pull/27) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49821256502)中，路径选择、项目质量、New API 权限和 CPR 作业均成功。CPR 使用 PostgreSQL 18.7，逐项执行六个用例并通过。镜像作业按 PR 事件规则跳过。
+- [X12 工作日志](worklog/X12.md#账号摘要共用字段与四种出口回归)记录复验过程。查询、解码或出口语义调整后需复跑对应行为用例。
+
+### E046 X15：受管出口来源准入精简读取
+
+- 2026-12-12 UTC，`task/X15-egress-admission` 在当前 `main` 上调整 `SubscriptionStore` 准入查询，并复用 PostgreSQL 来源 revision 和物理行身份缓存小型投影。连接参数和完整历史继续存于原认证密文文档，schema 与迁移集沿用既有合同，详情见[工作日志](worklog/X15-egress-admission.md)。
+- Rust 1.99.1 受影响 crate 严格 Clippy、workspace 全部 libraries `cargo check`、相关 Rustfmt 和全 workspace 格式通过。Admin 集成入口 399 项通过。
+- PostgreSQL 18.7 自造数据实际调用 `PgSubscriptionStore` 与 `PgManagedEgressState::authorize`，验证缓存命中、历史版本、revision 与物理行身份失效、撤回拒绝、来源缺失、规范 UUID 和并发冷读。角色列权限查询验证 `revision/xmin/ctid` 可读取。
+- gateway-store 529项历史全量回归在合规凭据下为525项通过；原 `main` 与修复分支共同复现四项既有出口断言差异。15字节Redis测试口令触发长度拒绝；48字节隔离凭据下Bundle用例通过。授权操作事务持有期间申请同pool来源读取的连接等待风险留待后续事务边界复核
+- 本轮优化的4096节点／32768版本合成输入显示准入索引估算下降75%；缓存替换与预算淘汰锁外释放、128来源上限检查通过。PostgreSQL 18.7 harness 验证热读、撤回／恢复、物理行替换和16路冷读；gateway-admin／gateway-store生产目标严格 Clippy、workspace Rust格式检查通过
+- gateway-admin完整入口本轮复跑399／399通过；gateway-store完整入口复跑525／529通过，四项账号出口与代理既有断言再次复现，分组成员聚合场景通过。GitHub Actions 对应远端提交的 `changes`、`quality`、`cpr_checks` 成功；`images`、`new_api_checks` 按路径跳过。PR #25 保持 open/Draft
+
+### E047 X15：首批加载与请求路径优化
+
+- 2026-12-07 UTC，lead 在 `task/X15-first-optimizations` 完成四项优化并适配当前主干。交付 [Draft PR #24](https://github.com/xinchen6666/xinapi/pull/24)，结果与范围见[优化日志](worklog/X15-optimizations.md)。
+- Bun 1.4.5／Rsbuild 2.2.0：1,557 文件类型检查、六文件 lint／格式、43 项已有回归、生产构建通过。真实 React／TanStack Query／i18next 配合 jsdom 与自造响应，验证缓存先展示、七语按需加载、额度／换路／引擎操作的关联刷新和会话隔离。
+- Go 1.26.10 完整应用构建与权限／Origin 回归通过。SQLite 3.50.4、PostgreSQL 18.7、MySQL 8.4.13 以实际查询验证取消、父级期限、五秒上限、有效授权、撤权、成员停用及连接池恢复。
+- 正式测试文件保持原样。验证范围为隔离环境与自造数据；真实浏览器视觉、生产发布与长期负载留待对应阶段。后续变更若涉及加载入口、查询键、授权条件或数据库驱动，需重新核对相关结果。
+
+### E048 X15 请求路径与连接池优化
+
+- 2026-12-16 UTC，lead 在独立集成分支中，以隔离 PostgreSQL 18.7、Redis 8.10.3 和自造订阅数据调用实际 Store。临时验证程序使用两条连接、取连接上限一秒，先占用一条，再用有效的订阅授权请求触发冷读。整合四份 PR 后的原实现因等待额外连接拒绝了请求，复用事务连接后冷读和热读均成功。
+- `pg_stat_statements` 分项统计显示，授权校验访问 `subscription_sources` 的 SQL 首次由 4 次降至 2 次，缓存命中由 2 次降至 1 次。读取操作及回执由 2 条 SQL 合为 1 条。计数仅针对上述查询，整条请求耗时取决于部署环境。
+- 通过 PostgreSQL 后端进程编号确认正常请求复用连接。保持来源行写锁，取消等待 150 毫秒的授权读取。在阻塞锁仍然存在时，连接池可执行另一条简单查询。初次处理前该查询取连接超时，处理后三次分别观察到约 104 毫秒、145 毫秒和 102 毫秒。这是本机观察值，服务端旧语句结束时间另计。
+- 替换来源物理行并保留业务版本后，同时发起 8 个授权和 8 个普通准入请求。16 个请求均完成，完整来源文档只读一次。撤回节点、恢复后拒绝旧冻结版本、错误节点版本、错误归属以及缺失、有效、账号错配、多账号、过期回执均按预期处理。
+- Rust 1.99.1 执行 `cargo fmt --all --check` 与 `cargo clippy --offline --locked -p gateway-store -p gateway-admin --all-targets --all-features -- -D warnings`。两个 crate 各自执行 `cargo test --offline --locked -p <crate> --test main -- --test-threads 2`，Admin 399 项、Store 530 项通过。专项验证程序只在本轮隔离环境运行。
+- Bun 1.4.5 执行 `bun run typecheck`，覆盖 1,557 个文件。六个前端文件通过 oxlint 与 oxfmt，语言、跳转、缓存、通知、共享状态五组 Vitest 共 43 项通过。项目工具回归 15 项通过。New API 沿用 #24 的源码，Go 1.26.10 本轮复查格式和调用链，三数据库及构建历史见 E047。
+- 最终缓存调整后，Store 完整入口再次通过 530 项，耗时 374.48 秒。[集成草稿 #28](https://github.com/xinchen6666/xinapi/pull/28) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49873483157)中，路径选择、项目质量、New API 和 CPR 均通过，镜像作业按 PR 事件规则跳过。
+- 本轮范围为存储调用与既有回归。生产部署、真实公网账号和持续负载留待专项安排。连接池、SQLx、来源缓存或授权阶段调整后，按 [X15 日志](worklog/X15.md#请求路径与连接池优化)复验。
+
+<a id="e050-x12工作台状态查找成员路径与窄屏"></a>
+### E050 X12：工作台状态查找、成员路径与窄屏
+
+- checked_at：2026-12-21T02:28:29+08:00；执行者：lead；工作区：独立分支 `task/X12-workbench`；宿主 Linux、Go 1.26.10、Bun 1.4.5、Chrome for Testing 148.0.7778.96。
+- Go `gofmt -l dto/account_egress.go service/cpr_readonly.go controller/account_egress.go` 输出为空；`go build -mod=readonly -p 2 ./dto ./controller ./service ./router` 通过；`go test -mod=readonly -count=1 -p 2 ./service/authz -run '^TestSetUserPermissionsStoresOnlyOverrides$'` 与 `./middleware -run '^TestSessionCookieOriginGuard$'` 均通过。
+- Web `bun run typecheck` 覆盖 1,558 个文件；变更 TS／TSX 文件通过 oxfmt／oxlint；八份既有 Vitest 文件共 50 项通过；Rsbuild 2.2.0 `bun run build` 成功，产物约 68,340.7 kB。测试目录保持原状。
+- Chromium 使用截获 API 的合成数据运行账号筛选、空态与清除、来源选中、节点字段查找、可验证节点筛选、成员角色筛选与成员行菜单、只读快捷入口、七语言切换及旧订阅入口。账号查询分别携带 `status=error` 和 `status=rate_limited`；390px 视口下 document scrollWidth 为 390px；客户端渲染错误数为零。页面与 API 均使用自造记录，真实 CPR 状态查询为 `not_run`。
+- 运行截图：[桌面账号](../services/new-api/web/evidence/x12-workbench/desktop.png)、[390px 账号](../services/new-api/web/evidence/x12-workbench/mobile.png)、[节点筛选](../services/new-api/web/evidence/x12-workbench/nodes.png)与[订阅预览](../services/new-api/web/evidence/x12-workbench/preview.png)。截图只展示合成名称与路由标识；提交与页面源码对应。main 合入和真实服务联调留给维护者后续安排。
+
+### E051 X15 优化汇总验证
+
+- 2026-12-21（Asia/Shanghai），lead，`task/X15-optimization-bundle`。#28 覆盖 #24 至 #27，和 #29、#30 一起构成汇总范围。Rust 代码沿用 #28，Store 和 Admin 的原分支回归见 [E048](#e048-x15-请求路径与连接池优化)。小内存运行数据见 [E049](#e049-x16-五服务小内存配置)。
+- Bun 1.4.5：`bun run typecheck` 覆盖 1,558 个文件。23 个 TS／TSX 文件通过 oxlint，连同七份语言文件通过 oxfmt。`bun run test --maxWorkers=2` 选取表格、权限、分组、导航、会话、语言、通知与缓存等 12 份既有文件，85 项通过。Rsbuild 2.2.0 完成生产构建。
+- Go 1.26.10：八个 Go 文件通过格式检查。`go build -mod=readonly -p 2` 嵌入生产前端，`TestSetUserPermissionsStoresOnlyOverrides` 和 `TestSessionCookieOriginGuard` 均实际运行并通过。
+- 在仅有回环网络的临时容器中，以 SQLite 初始化真实 New API，用自造管理员登录，CPR 由合成响应代替。六种状态及全量列表均向上游传递第二页和每页 20 项。返回的筛选总数 26、全量总数 57 各自保留；邮箱名称显示账号 ID，内部字段留在服务端。匿名读取被拒，非法状态返回 400，两者均未访问上游。代理空列表返回空数组。
+- 2026-12-21T17:31:32+08:00，Chromium 148 运行汇总版生产前端，接口使用合成数据。[桌面 23 个账号](evidence/x15-workbench-desktop.png)分页为 20 + 3。翻页后清除批量选择，用 Enter 切换错误状态后回到第一页且总数仍为 23。模拟 503 后重试成功。[390px 手机布局](evidence/x15-workbench-mobile.png)文档宽度为 390px，节点查找与验证弹窗、成员菜单、旧预览入口、只读入口隐藏和七语加载均通过，页面异常为零。
+- Docker Compose 2.40.3：用独立临时配置执行默认和小内存组合的 `config --quiet`。两套均解析为五个服务，小内存组合的容器上限合计 1,536 MiB。项目工具回归 15 项通过。正式部署、真实公网账号与持续负载另行安排。调整账号查询、会话刷新或资源配置后复验对应路径。
+
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。
 
-与真实账号、代理或页面有关的证据不要只保存于聊天或临时工具输出；整理脱敏材料到后续创建的 `docs/evidence/`，由本页索引。不要保存完整订阅URL、Cookie、OAuth回调code/state、节点密码或token转储。
+与真实账号、代理或页面有关的证据集中放在脱敏材料和浏览器验收路径中；脱敏材料归档到 `docs/evidence/` 并由本页索引。订阅 URL、Cookie、OAuth 回调 code/state、节点密码与 token 转储沿用私有存储边界。
