@@ -6,6 +6,22 @@ type AccountEgressPage[T any] struct {
 	Page  AccountEgressPageMeta `json:"page"`
 }
 
+// AccountEgressDirectory 只接收账号列表的全局状态计数，沿用账号展示字段白名单。
+type AccountEgressDirectory struct {
+	AccountEgressPage[AccountEgressAccount]
+	Summary *AccountEgressSummary `json:"summary,omitempty"`
+}
+
+type AccountEgressSummary struct {
+	Total          int `json:"total"`
+	Normal         int `json:"normal"`
+	QuotaPaused    int `json:"quotaPaused"`
+	QuotaExhausted int `json:"quotaExhausted"`
+	RateLimited    int `json:"rateLimited"`
+	Disabled       int `json:"disabled"`
+	Error          int `json:"error"`
+}
+
 type AccountEgressPageMeta struct {
 	Page       int `json:"page"`
 	PageSize   int `json:"pageSize"`

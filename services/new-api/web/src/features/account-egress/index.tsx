@@ -16,6 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import {
+  CpuIcon,
+  Globe02Icon,
+  Key01Icon,
+  Route01Icon,
+  UserAccountIcon,
+  UserGroupIcon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
@@ -84,7 +93,17 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
       ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
       ADMIN_PERMISSION_ACTIONS.AUTHORIZE
     )
-  const section = props.section === 'oauth' ? 'accounts' : props.section
+  const canManageMembers =
+    canRead &&
+    !!props.sessionId &&
+    hasPermission(
+      user,
+      ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
+      ADMIN_PERMISSION_ACTIONS.MANAGE_ACCOUNTS
+    )
+  let section = props.section
+  if (section === 'oauth') section = 'accounts'
+  if (section === 'preview') section = 'sources'
   const handleAccessDenied = useCallback(() => {
     setAccessRevoked(true)
     const auth = useAuthStore.getState().auth
@@ -140,46 +159,52 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
       accessorKey: 'id',
       header: t('ID'),
       size: 280,
-      cell: ({ row }) => <span className='break-all'>{row.original.id}</span>,
+      cell: ({ row }) => (
+        <span className='font-mono text-xs break-all whitespace-normal'>
+          {row.original.id}
+        </span>
+      ),
     },
   ]
   return (
     <Tabs
-      className='min-h-0 flex-1'
+      className='min-h-0 min-w-0 flex-1'
       value={section}
       onValueChange={(value) => {
         const choice = egressSectionSchema.safeParse(value)
         if (choice.success) props.onSectionChange(choice.data)
       }}
     >
-      <SectionPageLayout
-        fixedContent={section === 'accounts' || section === 'proxies'}
-        stackActionsOnMobile
-      >
+      <SectionPageLayout fixedContent stackActionsOnMobile>
         <SectionPageLayout.Title>
           {t('Accounts and Egress')}
         </SectionPageLayout.Title>
-        {canRead && !accessRevoked && (
+        {canRead && !accessRevoked && (canManageMembers || canAuthorize) && (
           <SectionPageLayout.Actions>
-            <TabsList
-              aria-label={t('Accounts and Egress')}
-              className='h-auto! max-w-full flex-wrap justify-start'
-            >
-              <TabsTrigger value='accounts'>
-                {t('Upstream accounts')}
-              </TabsTrigger>
-              <TabsTrigger value='sources'>
-                {t('Sources and nodes')}
-              </TabsTrigger>
-              <TabsTrigger value='engines'>{t('Engines')}</TabsTrigger>
-              <TabsTrigger value='proxies'>{t('Egress proxies')}</TabsTrigger>
-            </TabsList>
-            {canAuthorize && (
+            {canManageMembers && (
               <Button
                 variant='outline'
                 nativeButton={false}
+                render={<Link to='/users' search={{ role: ['1'] }} />}
+              >
+                <HugeiconsIcon
+                  icon={UserGroupIcon}
+                  data-icon='inline-start'
+                  aria-hidden='true'
+                />
+                {t('Manage members')}
+              </Button>
+            )}
+            {canAuthorize && (
+              <Button
+                nativeButton={false}
                 render={<Link to='/account-authorization' />}
               >
+                <HugeiconsIcon
+                  icon={Key01Icon}
+                  data-icon='inline-start'
+                  aria-hidden='true'
+                />
                 {t('Authorization center')}
               </Button>
             )}
@@ -187,10 +212,42 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
         )}
         <SectionPageLayout.Content>
           {canRead && !accessRevoked ? (
-            <>
+            <div className='flex h-full min-w-0 flex-col gap-3'>
+              <TabsList
+                aria-label={t('Accounts and Egress')}
+                className='grid h-auto! w-full shrink-0 grid-cols-2 gap-1 sm:flex sm:w-fit sm:max-w-full sm:flex-wrap'
+              >
+                {[
+                  {
+                    value: 'accounts',
+                    icon: UserAccountIcon,
+                    label: t('Upstream accounts'),
+                  },
+                  {
+                    value: 'sources',
+                    icon: Globe02Icon,
+                    label: t('Sources and nodes'),
+                  },
+                  { value: 'engines', icon: CpuIcon, label: t('Engines') },
+                  {
+                    value: 'proxies',
+                    icon: Route01Icon,
+                    label: t('Egress proxies'),
+                  },
+                ].map((tab) => (
+                  <TabsTrigger
+                    key={tab.value}
+                    value={tab.value}
+                    className='h-auto min-h-8 min-w-0 px-3 whitespace-normal sm:flex-none sm:whitespace-nowrap'
+                  >
+                    <HugeiconsIcon icon={tab.icon} aria-hidden='true' />
+                    {tab.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
               <TabsContent
                 value='accounts'
-                className='flex h-full min-h-0 flex-col'
+                className='flex min-h-0 min-w-0 flex-col'
               >
                 <AccountTable
                   userId={user.id}
@@ -204,15 +261,21 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
                   }
                 />
               </TabsContent>
-              <TabsContent value='sources'>
-                <SubscriptionPreview onReadDenied={handleAccessDenied} />
+              <TabsContent value='sources' className='min-h-0 overflow-auto'>
+                <SubscriptionPreview
+                  preview={props.section === 'preview'}
+                  onPreviewChange={(preview) =>
+                    props.onSectionChange(preview ? 'preview' : 'sources')
+                  }
+                  onReadDenied={handleAccessDenied}
+                />
               </TabsContent>
-              <TabsContent value='engines'>
+              <TabsContent value='engines' className='min-h-0 overflow-auto'>
                 <EnginePanel />
               </TabsContent>
               <TabsContent
                 value='proxies'
-                className='flex h-full min-h-0 flex-col'
+                className='flex min-h-0 min-w-0 flex-col'
               >
                 <ReadOnlyList
                   kind='proxies'
@@ -223,7 +286,7 @@ function Workspace(props: WorkspaceProps & { sessionId: string }) {
                   onAccessDenied={handleAccessDenied}
                 />
               </TabsContent>
-            </>
+            </div>
           ) : (
             <ErrorState
               title={t('Access to accounts and egress has changed.')}

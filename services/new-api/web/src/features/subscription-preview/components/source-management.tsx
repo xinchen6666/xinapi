@@ -157,6 +157,7 @@ export function SourceManagement(props: { onReadDenied: () => void }) {
       ) : null}
       <SourcesTable
         items={sources.data ?? []}
+        selectedId={sourceId}
         onSelect={(source) => {
           refresh.reset()
           approve.reset()
@@ -227,7 +228,8 @@ export function SourceManagement(props: { onReadDenied: () => void }) {
           ) : null}
           <h3 className='font-semibold'>{t('Approved nodes')}</h3>
           <ApprovedNodes
-            nodes={detail.data.nodes}
+            key={detail.data.source.id}
+            nodes={detail.data.nodes ?? []}
             onVerify={
               canVerify
                 ? (node) =>

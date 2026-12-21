@@ -451,8 +451,25 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 最终缓存调整后，Store 完整入口再次通过 530 项，耗时 374.48 秒。[集成草稿 #28](https://github.com/xinchen6666/xinapi/pull/28) 的[实现版本 CI](https://github.com/xinchen6666/xinapi/actions/runs/49873483157)中，路径选择、项目质量、New API 和 CPR 均通过，镜像作业按 PR 事件规则跳过。
 - 本轮范围为存储调用与既有回归。生产部署、真实公网账号和持续负载留待专项安排。连接池、SQLx、来源缓存或授权阶段调整后，按 [X15 日志](worklog/X15.md#请求路径与连接池优化)复验。
 
+<a id="e050-x12工作台状态查找成员路径与窄屏"></a>
+### E050 X12：工作台状态查找、成员路径与窄屏
+
+- checked_at：2026-12-21T02:28:29+08:00；执行者：lead；工作区：独立分支 `task/X12-workbench`；宿主 Linux、Go 1.26.10、Bun 1.4.5、Chrome for Testing 148.0.7778.96。
+- Go `gofmt -l dto/account_egress.go service/cpr_readonly.go controller/account_egress.go` 输出为空；`go build -mod=readonly -p 2 ./dto ./controller ./service ./router` 通过；`go test -mod=readonly -count=1 -p 2 ./service/authz -run '^TestSetUserPermissionsStoresOnlyOverrides$'` 与 `./middleware -run '^TestSessionCookieOriginGuard$'` 均通过。
+- Web `bun run typecheck` 覆盖 1,558 个文件；变更 TS／TSX 文件通过 oxfmt／oxlint；八份既有 Vitest 文件共 50 项通过；Rsbuild 2.2.0 `bun run build` 成功，产物约 68,340.7 kB。测试目录保持原状。
+- Chromium 使用截获 API 的合成数据运行账号筛选、空态与清除、来源选中、节点字段查找、可验证节点筛选、成员角色筛选与成员行菜单、只读快捷入口、七语言切换及旧订阅入口。账号查询分别携带 `status=error` 和 `status=rate_limited`；390px 视口下 document scrollWidth 为 390px；客户端渲染错误数为零。页面与 API 均使用自造记录，真实 CPR 状态查询为 `not_run`。
+- 运行截图：[桌面账号](../services/new-api/web/evidence/x12-workbench/desktop.png)、[390px 账号](../services/new-api/web/evidence/x12-workbench/mobile.png)、[节点筛选](../services/new-api/web/evidence/x12-workbench/nodes.png)与[订阅预览](../services/new-api/web/evidence/x12-workbench/preview.png)。截图只展示合成名称与路由标识；提交与页面源码对应。main 合入和真实服务联调留给维护者后续安排。
+
+### E051 X15 优化汇总验证
+
+- 2026-12-21（Asia/Shanghai），lead，`task/X15-optimization-bundle`。#28 覆盖 #24 至 #27，和 #29、#30 一起构成汇总范围。Rust 代码沿用 #28，Store 和 Admin 的原分支回归见 [E048](#e048-x15-请求路径与连接池优化)。小内存运行数据见 [E049](#e049-x16-五服务小内存配置)。
+- Bun 1.4.5：`bun run typecheck` 覆盖 1,558 个文件。23 个 TS／TSX 文件通过 oxlint，连同七份语言文件通过 oxfmt。`bun run test --maxWorkers=2` 选取表格、权限、分组、导航、会话、语言、通知与缓存等 12 份既有文件，85 项通过。Rsbuild 2.2.0 完成生产构建。
+- Go 1.26.10：八个 Go 文件通过格式检查。`go build -mod=readonly -p 2` 嵌入生产前端，`TestSetUserPermissionsStoresOnlyOverrides` 和 `TestSessionCookieOriginGuard` 均实际运行并通过。
+- 在仅有回环网络的临时容器中，以 SQLite 初始化真实 New API，用自造管理员登录，CPR 由合成响应代替。六种状态及全量列表均向上游传递第二页和每页 20 项。返回的筛选总数 26、全量总数 57 各自保留；邮箱名称显示账号 ID，内部字段留在服务端。匿名读取被拒，非法状态返回 400，两者均未访问上游。代理空列表返回空数组。
+- Docker Compose 2.40.3：用独立临时配置执行默认和小内存组合的 `config --quiet`。两套均解析为五个服务，小内存组合的容器上限合计 1,536 MiB。项目工具回归 15 项通过。正式部署、真实公网账号与持续负载另行安排。调整账号查询、会话刷新或资源配置后复验对应路径。
+
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。
 
-与真实账号、代理或页面有关的证据不要只保存于聊天或临时工具输出；整理脱敏材料到后续创建的 `docs/evidence/`，由本页索引。不要保存完整订阅URL、Cookie、OAuth回调code/state、节点密码或token转储。
+与真实账号、代理或页面有关的证据集中放在脱敏材料和浏览器验收路径中；脱敏材料归档到 `docs/evidence/` 并由本页索引。订阅 URL、Cookie、OAuth 回调 code/state、节点密码与 token 转储沿用私有存储边界。

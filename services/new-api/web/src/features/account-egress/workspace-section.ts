@@ -21,6 +21,7 @@ import { z } from 'zod'
 export const egressSectionSchema = z.enum([
   'accounts',
   'sources',
+  'preview',
   'proxies',
   'oauth',
   'engines',

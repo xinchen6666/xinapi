@@ -1,6 +1,18 @@
 # 当前交接
 
-## 当前 X15 请求路径与连接池优化
+## 当前：X15 优化汇总
+
+`task/X15-optimization-bundle` 汇集[请求与连接池 #28](https://github.com/xinchen6666/xinapi/pull/28)、[五服务小内存配置 #29](https://github.com/xinchen6666/xinapi/pull/29)和[管理员工作台 #30](https://github.com/xinchen6666/xinapi/pull/30)。#28 已包含 #24 至 #27。选择汇总分支时，只需审阅一次完整差异；各原始草稿保留作分项参考。
+
+常规部署仍为默认选择。小内存配置按[运行手册](COMPOSE.md#小内存主机)启用。工作台的账号状态按全量统计和筛选，名称查找仅覆盖当前页。合并与部署分别由维护者决定。验证范围见 [X15 日志](worklog/X15.md#优化汇总交付)。
+
+## 历史：X12 管理员工作台后续优化
+
+`task/X12-workbench` 在已核实 `origin/main` 上交付账号全量状态计数与筛选、页内名称查找、来源选中、节点名称／协议／稳定 ID 查找、可验证节点过滤、成员管理直达和旧订阅预览跳转。只读会话继续沿用 `read`、`authorize`、`manage_accounts`、`manage_sources` 与 `manage_egress` 权限边界；页面截图和合成 API 浏览器证据见[E050](VALIDATION.md#e050-x12工作台状态查找成员路径与窄屏)及[X12 工作日志](worklog/X12.md)。
+
+任务分支已保留脱敏截图、Go 与 Web 验证结果；[Draft PR #30](https://github.com/xinchen6666/xinapi/pull/30) 的 PR 事件 CI 运行 [50666815721](https://github.com/xinchen6666/xinapi/actions/runs/50666815721) 中 `changes`、`quality` 和 `new_api_checks` 均成功。主干合入、真实第三方账号和生产部署分别安排。接手时优先核对 PR CI、页面视觉证据和账号摘要字段，再决定是否合入。
+
+## 历史 X15 请求路径与连接池优化
 
 [集成草稿 #28](https://github.com/xinchen6666/xinapi/pull/28) 汇集 #24 至 #27 的提交。#27 已包含 #26，账号组采用共用摘要列。建议先看 [Store 查询改动](https://github.com/xinchen6666/xinapi/commit/6d02892aada50cf234507f6325ab43653e8ea563)，再核对合并结果。若选择整体合入，原四份草稿的代码将随 #28 一起进入主干。复验步骤见 [X15 日志](worklog/X15.md#请求路径与连接池优化)，各类查询的实测值见 [E048](VALIDATION.md#e048-x15-请求路径与连接池优化)。
 

@@ -45,11 +45,11 @@ export function PreviewSummary(props: PreviewSummaryProps) {
       ),
     },
     {
-      label: t('Native transport'),
+      label: t('Transport supported'),
       value: formatNumber(props.preview.accepted, locale),
     },
     {
-      label: t('Mihomo pending'),
+      label: t('Transport unavailable'),
       value: formatNumber(
         props.preview.candidates.filter(
           (candidate) => candidate.parse_valid && !candidate.supported

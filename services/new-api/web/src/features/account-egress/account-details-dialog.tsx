@@ -53,6 +53,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import { AccountGroupEditor } from './account-group-editor'
+import { AccountStatusBadge } from './account-status'
 import {
   getAccountDetail,
   getManagedRoute,
@@ -333,12 +334,10 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
             <div>
               <dt>{t('Status')}</dt>
               <dd>
-                <Badge variant='outline'>
-                  <AccountStatus
-                    status={account.status}
-                    enabled={account.enabled}
-                  />
-                </Badge>
+                <AccountStatusBadge
+                  status={account.status}
+                  enabled={account.enabled}
+                />
               </dd>
             </div>
             <div>
@@ -545,27 +544,6 @@ export function AccountDetailsDialog(props: AccountDetailsDialogProps) {
         )}
     </>
   )
-}
-
-function AccountStatus(props: { status: string; enabled: boolean }) {
-  const { t } = useTranslation()
-  if (!props.enabled) return t('Disabled')
-  switch (props.status) {
-    case 'normal':
-      return t('Normal')
-    case 'quota_paused':
-      return t('Quota paused')
-    case 'quota_exhausted':
-      return t('Quota exhausted')
-    case 'rate_limited':
-      return t('Rate limited')
-    case 'disabled':
-      return t('Disabled')
-    case 'error':
-      return t('Error')
-    default:
-      return t('Unknown')
-  }
 }
 
 function AccountQuota(props: {
