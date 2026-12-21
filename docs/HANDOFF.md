@@ -1,10 +1,14 @@
 # 当前交接
 
-## 当前：X15 优化汇总
+## 当前：X15 首页与公共界面
 
-`task/X15-optimization-bundle` 汇集[请求与连接池 #28](https://github.com/xinchen6666/xinapi/pull/28)、[五服务小内存配置 #29](https://github.com/xinchen6666/xinapi/pull/29)和[管理员工作台 #30](https://github.com/xinchen6666/xinapi/pull/30)。#28 已包含 #24 至 #27。选择汇总分支时，只需审阅一次完整差异；各原始草稿保留作分项参考。
+`task/X15-public-pages` 基于 [PR #31](https://github.com/xinchen6666/xinapi/pull/31) 整理首页、七语字典、公共导航、模型广场、排行榜和自定义页面布局。浏览器与构建结果见[首页与公共界面](worklog/X15.md#首页与公共界面)。合并代码和更新生产环境分别执行。
 
-常规部署仍为默认选择。小内存配置按[运行手册](COMPOSE.md#小内存主机)启用。工作台的账号状态按全量统计和筛选，名称查找仅覆盖当前页。合并与部署分别由维护者决定。验证范围见 [X15 日志](worklog/X15.md#优化汇总交付)。
+## 历史：X15 优化汇总
+
+#24 至 #30 经 [PR #31](https://github.com/xinchen6666/xinapi/pull/31) 普通合并进入主干。[汇总检查](https://github.com/xinchen6666/xinapi/actions/runs/50778280053)和[主干双镜像构建](https://github.com/xinchen6666/xinapi/actions/runs/50779720567)均已通过。
+
+常规部署仍为默认选择。小内存配置按[运行手册](COMPOSE.md#小内存主机)启用。工作台的账号状态按全量统计和筛选，名称查找仅覆盖当前页。生产部署单独安排。验证范围见 [X15 日志](worklog/X15.md#优化汇总交付)。
 
 ## 历史：X12 管理员工作台后续优化
 

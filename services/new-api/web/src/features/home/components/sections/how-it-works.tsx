@@ -16,74 +16,127 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Settings, Zap, BarChart3 } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import {
+  ArrowUpRight,
+  FileCheck2,
+  KeyRound,
+  TerminalSquare,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { AnimateInView } from '@/components/animate-in-view'
+import { Button } from '@/components/ui/button'
+import {
+  ADMIN_PERMISSION_ACTIONS,
+  ADMIN_PERMISSION_RESOURCES,
+  hasPermission,
+} from '@/lib/admin-permissions'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 export function HowItWorks() {
   const { t } = useTranslation()
-
+  const user = useAuthStore((state) => state.auth.user)
+  const canRead =
+    !!user &&
+    user.role >= ROLE.ADMIN &&
+    hasPermission(
+      user,
+      ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
+      ADMIN_PERMISSION_ACTIONS.READ
+    )
   const steps = [
     {
-      num: '1',
-      title: t('Configure'),
-      desc: t(
-        'Add your API keys, set up channels and configure access permissions'
-      ),
-      icon: <Settings className='size-6' strokeWidth={1.5} />,
+      icon: FileCheck2,
+      role: t('home.workflow.step1.role'),
+      title: t('home.workflow.step1.title'),
+      desc: t('home.workflow.step1.desc'),
+      visible:
+        canRead &&
+        hasPermission(
+          user,
+          ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
+          ADMIN_PERMISSION_ACTIONS.MANAGE_SOURCES
+        ),
+      link: <Link to='/account-egress' search={{ section: 'sources' }} />,
+      label: t('Sources and nodes'),
     },
     {
-      num: '2',
-      title: t('Connect'),
-      desc: t(
-        'Connect through OpenAI, Claude, Gemini, and other compatible API routes'
-      ),
-      icon: <Zap className='size-6' strokeWidth={1.5} />,
+      icon: KeyRound,
+      role: t('home.workflow.step2.role'),
+      title: t('home.workflow.step2.title'),
+      desc: t('home.workflow.step2.desc'),
+      visible:
+        canRead &&
+        hasPermission(
+          user,
+          ADMIN_PERMISSION_RESOURCES.ACCOUNT_EGRESS,
+          ADMIN_PERMISSION_ACTIONS.AUTHORIZE
+        ),
+      link: <Link to='/account-authorization' />,
+      label: t('Authorization center'),
     },
     {
-      num: '3',
-      title: t('Monitor'),
-      desc: t('Track usage, costs and performance with real-time analytics'),
-      icon: <BarChart3 className='size-6' strokeWidth={1.5} />,
+      icon: TerminalSquare,
+      role: t('home.workflow.step3.role'),
+      title: t('home.workflow.step3.title'),
+      desc: t('home.workflow.step3.desc'),
+      visible: !!user,
+      link: <Link to='/keys' />,
+      label: t('home.hero.manageKeys'),
     },
   ]
-
   return (
-    <section className='border-border/40 relative z-10 border-t px-6 py-24 md:py-32'>
-      <div className='mx-auto max-w-6xl'>
-        <AnimateInView className='mb-16 text-center md:mb-20'>
-          <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
-            {t('How It Works')}
-          </p>
-          <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>
-            {t('Three steps to get started')}
-          </h2>
-        </AnimateInView>
-
-        <div className='grid gap-8 md:grid-cols-3 md:gap-12'>
-          {steps.map((step, i) => (
-            <AnimateInView
-              key={step.num}
-              delay={i * 150}
-              animation='fade-up'
-              className='relative flex flex-col items-center text-center'
-            >
-              <div className='relative mb-6'>
-                <div className='text-muted-foreground border-border/50 bg-muted/30 flex size-16 items-center justify-center rounded-2xl border transition-colors'>
-                  {step.icon}
-                </div>
-                <div className='bg-foreground text-background absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full text-xs font-bold'>
-                  {step.num}
-                </div>
+    <section
+      className='bg-muted/35 border-y py-14 sm:py-20'
+      aria-labelledby='workflow-title'
+    >
+      <div className='gateway-container'>
+        <p className='gateway-kicker'>{t('home.workflow.sectionEyebrow')}</p>
+        <h2 id='workflow-title' className='gateway-heading'>
+          {t('home.workflow.sectionTitle')}
+        </h2>
+        <p className='gateway-copy mt-4 max-w-2xl leading-7'>
+          {t('home.workflow.sectionDesc')}
+        </p>
+        <ol className='mt-10 grid gap-8 md:grid-cols-3 md:gap-10'>
+          {steps.map(({ icon: Icon, ...step }, i) => (
+            <li key={step.title} className='relative min-w-0 ps-14 md:ps-0'>
+              <div className='absolute start-0 top-0 flex w-full items-center gap-4 md:relative md:mb-6'>
+                <span className='gateway-accent bg-background grid size-10 place-items-center rounded-[12px] border shadow-xs'>
+                  <Icon aria-hidden='true' className='size-5' />
+                </span>
+                {i < steps.length - 1 && (
+                  <span
+                    aria-hidden='true'
+                    className='border-border hidden grow border-t border-dashed md:block'
+                  />
+                )}
               </div>
-              <h3 className='mb-2 text-base font-semibold'>{step.title}</h3>
-              <p className='text-muted-foreground max-w-[240px] text-sm leading-relaxed'>
-                {step.desc}
+              <p className='gateway-accent text-xs font-semibold'>
+                0{i + 1}{' '}
+                <span className='px-1.5' aria-hidden='true'>
+                  /
+                </span>{' '}
+                {step.role}
               </p>
-            </AnimateInView>
+              <h3 className='mt-2 text-lg font-semibold text-balance'>
+                {step.title}
+              </h3>
+              <p className='gateway-copy mt-3 text-sm leading-6'>{step.desc}</p>
+              {step.visible && (
+                <Button
+                  variant='link'
+                  className='gateway-accent mt-3 h-auto min-h-10 max-w-full px-0 text-start whitespace-normal'
+                  render={step.link}
+                >
+                  {step.label}
+                  <ArrowUpRight aria-hidden='true' />
+                </Button>
+              )}
+            </li>
           ))}
-        </div>
+        </ol>
       </div>
     </section>
   )

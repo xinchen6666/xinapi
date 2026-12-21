@@ -16,113 +16,52 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useRef, useEffect, useCallback } from 'react'
+import { Database, Layers, LockKeyhole, Radio } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-interface CounterProps {
-  end: number
-  suffix?: string
-  prefix?: string
-  duration?: number
-  decimals?: number
-}
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 
-function Counter(props: CounterProps) {
-  const { end, suffix = '', prefix = '', duration = 1600, decimals = 0 } = props
-  const ref = useRef<HTMLSpanElement>(null)
-  const startedRef = useRef(false)
+import { DEFAULT_STATS } from '../../constants'
 
-  const formatValue = useCallback(
-    (v: number) =>
-      decimals > 0 ? v.toFixed(decimals) : Math.round(v).toLocaleString(),
-    [decimals]
-  )
-
-  const animate = useCallback(() => {
-    const el = ref.current
-    if (!el) return
-    const start = performance.now()
-    const step = (now: number) => {
-      const progress = Math.min((now - start) / duration, 1)
-      const eased = 1 - Math.pow(1 - progress, 3)
-      el.textContent = `${prefix}${formatValue(eased * end)}${suffix}`
-      if (progress < 1) requestAnimationFrame(step)
-    }
-    requestAnimationFrame(step)
-  }, [end, duration, prefix, suffix, formatValue])
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (mq.matches) {
-      el.textContent = `${prefix}${formatValue(end)}${suffix}`
-      return
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !startedRef.current) {
-          startedRef.current = true
-          animate()
-          observer.unobserve(el)
-        }
-      },
-      { threshold: 0.5 }
-    )
-
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [animate, end, prefix, suffix, formatValue])
-
+export function Stats() {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const icons = {
+    topology: Database,
+    planes: Layers,
+    scopes: LockKeyhole,
+    transports: Radio,
+  }
   return (
-    <span ref={ref} className='tabular-nums'>
-      {prefix}0{suffix}
-    </span>
-  )
-}
-
-interface StatsProps {
-  className?: string
-}
-
-interface StatItem {
-  end: number
-  suffix: string
-  label: string
-  decimals?: number
-}
-
-export function Stats(_props: StatsProps) {
-  const { t } = useTranslation()
-
-  const stats: StatItem[] = [
-    { end: 50, suffix: '+', label: t('upstream services integrated') },
-    { end: 100, suffix: '+', label: t('model billing support') },
-    { end: 50, suffix: '+', label: t('compatible API routes') },
-    { end: 10, suffix: '+', label: t('scheduling controls') },
-  ]
-
-  return (
-    <div className='border-border/40 bg-muted/10 relative z-10 border-y'>
-      <div className='mx-auto max-w-6xl px-6 py-10 md:py-12'>
-        <div className='grid grid-cols-2 gap-8 md:grid-cols-4 md:gap-12'>
-          {stats.map((s) => (
+    <div className='border-y'>
+      <dl className='gateway-container grid grid-cols-2 gap-y-7 py-8 sm:py-10 lg:grid-cols-4'>
+        {DEFAULT_STATS.map((spec) => {
+          const Icon = icons[spec.id]
+          return (
             <div
-              key={s.label}
-              className='flex flex-col items-center text-center'
+              key={spec.id}
+              className='flex min-w-0 flex-col gap-2.5 px-3 wrap-anywhere even:border-s sm:px-6 lg:border-s lg:px-8 lg:first:border-0 lg:first:ps-0 lg:last:pe-0'
             >
-              <span className='text-2xl font-bold tracking-tight md:text-3xl'>
-                <Counter end={s.end} suffix={s.suffix} decimals={s.decimals} />
-              </span>
-              <span className='text-muted-foreground mt-1.5 text-xs'>
-                {s.label}
-              </span>
+              <dt className='sr-only'>{t(spec.description)}</dt>
+              <dd className='flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold sm:gap-x-3'>
+                <Icon
+                  className='gateway-accent size-5 sm:size-6'
+                  strokeWidth={1.75}
+                  aria-hidden='true'
+                />
+                <strong className='text-[1.75rem] leading-none font-semibold tracking-tight tabular-nums sm:text-[2rem]'>
+                  {formatNumber(spec.value, locale)}
+                </strong>
+                {t(spec.unit)}
+              </dd>
+              <dd className='text-muted-foreground text-xs leading-5 text-pretty sm:text-[13px]'>
+                {t(spec.detail)}
+              </dd>
             </div>
-          ))}
-        </div>
-      </div>
+          )
+        })}
+      </dl>
     </div>
   )
 }

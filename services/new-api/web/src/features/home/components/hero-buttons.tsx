@@ -17,37 +17,74 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, BookOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 
 interface HeroButtonsProps {
   isAuthenticated: boolean
+  placement: 'hero' | 'cta'
 }
 
-/**
- * Hero section action buttons
- */
-export function HeroButtons({ isAuthenticated }: HeroButtonsProps) {
+export function HeroButtons(props: HeroButtonsProps) {
   const { t } = useTranslation()
-  if (isAuthenticated) {
-    return (
-      <Button size='lg' render={<Link to='/dashboard' />}>
-        {t('Go to Dashboard')} <ArrowRight className='ml-2 h-5 w-5' />
-      </Button>
-    )
-  }
+  const links = useTopNavLinks()
+  const docs = links.find((link) => link.module === 'docs')
+  const catalog = links.find((link) => link.module === 'pricing')
+  const hero = props.placement === 'hero'
+  const showDashboard =
+    props.isAuthenticated && links.some((link) => link.module === 'console')
+  const memberPath = hero ? '/keys' : '/usage-logs'
+  const memberLabel = hero
+    ? t('home.hero.manageKeys')
+    : t('home.cta.viewUsageLogs')
 
   return (
-    <>
-      <Button size='lg' render={<Link to='/sign-up' />}>
-        {t('Get Started')}
-        <ArrowRight className='ml-2 h-5 w-5' />
-      </Button>
-      <Button size='lg' variant='outline' render={<Link to='/sign-in' />}>
-        {t('Sign In')}
-      </Button>
-    </>
+    <div className='flex flex-wrap items-center gap-3 max-sm:justify-center'>
+      {(!props.isAuthenticated || showDashboard) && (
+        <Button
+          className='gateway-primary group text-background h-auto min-h-12 max-w-full rounded-[12px] bg-(--gateway-blue) px-5 text-[15px] font-semibold whitespace-normal hover:brightness-110 max-[460px]:grow [a]:hover:bg-(--gateway-blue)'
+          render={<Link to={showDashboard ? '/dashboard' : '/sign-in'} />}
+        >
+          {props.isAuthenticated
+            ? t('Go to Dashboard')
+            : t('home.hero.enterConsole')}
+          <ArrowRight
+            aria-hidden='true'
+            className='ms-1 size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5'
+          />
+        </Button>
+      )}
+      {(props.isAuthenticated || catalog) && (
+        <Button
+          variant='outline'
+          className='border-foreground/15 bg-background h-auto min-h-12 max-w-full rounded-[12px] px-5 text-[15px] font-semibold whitespace-normal max-[460px]:grow'
+          render={<Link to={props.isAuthenticated ? memberPath : '/pricing'} />}
+        >
+          {props.isAuthenticated ? memberLabel : t('home.hero.modelCatalog')}
+        </Button>
+      )}
+      {hero && docs && (
+        <Button
+          variant='ghost'
+          className='text-muted-foreground hidden min-h-11 rounded-[12px] px-3 sm:inline-flex lg:max-xl:hidden'
+          render={
+            docs.external ? (
+              <a href={docs.href} target='_blank' rel='noopener noreferrer' />
+            ) : (
+              <Link to={docs.href} />
+            )
+          }
+        >
+          <BookOpen className='size-4' aria-hidden='true' />
+          {t('Docs')}
+          {docs.external && (
+            <ArrowUpRight className='size-3.5' aria-hidden='true' />
+          )}
+        </Button>
+      )}
+    </div>
   )
 }

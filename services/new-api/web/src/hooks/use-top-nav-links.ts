@@ -20,10 +20,12 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
+import { isHttpUrl } from '@/lib/content-format'
 import { parseHeaderNavModulesFromStatus } from '@/lib/nav-modules'
 import { useAuthStore } from '@/stores/auth-store'
 
 export type TopNavLink = {
+  module: 'home' | 'console' | 'pricing' | 'rankings' | 'docs' | 'about'
   title: string
   href: string
   disabled?: boolean
@@ -46,7 +48,7 @@ export type TopNavLink = {
 export function useTopNavLinks(): TopNavLink[] {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const { auth } = useAuthStore()
+  const isAuthed = useAuthStore((state) => !!state.auth.user)
 
   // Parse HeaderNavModules
   const modules = useMemo(() => {
@@ -55,49 +57,54 @@ export function useTopNavLinks(): TopNavLink[] {
     )
   }, [status])
 
-  // Documentation link (may be external)
-  const docsLink: string | undefined = status?.docs_link as string | undefined
-
-  const isAuthed = !!auth?.user
-
   const links: TopNavLink[] = []
 
   // Home
   if (modules?.home !== false) {
-    links.push({ title: t('Home'), href: '/' })
+    links.push({ module: 'home', title: t('Home'), href: '/' })
   }
 
   // Console -> /dashboard (new console path)
   if (modules?.console !== false) {
-    links.push({ title: t('Console'), href: '/dashboard' })
+    links.push({ module: 'console', title: t('Console'), href: '/dashboard' })
   }
 
   // Pricing
   const pricing = modules?.pricing
   if (pricing && typeof pricing === 'object' && pricing.enabled) {
     const requiresAuth = pricing.requireAuth && !isAuthed
-    links.push({ title: t('Model Square'), href: '/pricing', requiresAuth })
+    links.push({
+      module: 'pricing',
+      title: t('Model Square'),
+      href: '/pricing',
+      requiresAuth,
+    })
   }
 
   // Rankings
   const rankings = modules?.rankings
   if (rankings && typeof rankings === 'object' && rankings.enabled) {
     const requiresAuth = rankings.requireAuth && !isAuthed
-    links.push({ title: t('Rankings'), href: '/rankings', requiresAuth })
+    links.push({
+      module: 'rankings',
+      title: t('Rankings'),
+      href: '/rankings',
+      requiresAuth,
+    })
   }
 
   // Docs (supports external links)
   if (modules?.docs !== false) {
-    if (docsLink) {
-      links.push({ title: t('Docs'), href: docsLink, external: true })
-    } else {
-      links.push({ title: t('Docs'), href: '/docs' })
-    }
+    const url =
+      typeof status?.docs_link === 'string' ? status.docs_link.trim() : ''
+    const internal = /^\/(?![\\/])/.test(url)
+    const href = internal || isHttpUrl(url) ? url : 'https://docs.newapi.pro'
+    links.push({ module: 'docs', title: t('Docs'), href, external: !internal })
   }
 
   // About
   if (modules?.about !== false) {
-    links.push({ title: t('About'), href: '/about' })
+    links.push({ module: 'about', title: t('About'), href: '/about' })
   }
 
   return links

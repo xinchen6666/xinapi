@@ -17,14 +17,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
-  Zap,
-  Shield,
-  Globe,
+  Activity,
   Code,
-  Gauge,
   DollarSign,
-  Users,
+  Gauge,
+  Globe,
   HeartHandshake,
+  KeyRound,
+  Layers,
+  Network,
+  Server,
+  Shield,
+  Terminal,
+  Users,
+  Zap,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -32,14 +38,20 @@ import {
  * Map of icon names to Lucide icon components
  */
 const ICON_MAP: Record<string, LucideIcon> = {
-  Zap,
-  Shield,
-  Globe,
+  Activity,
   Code,
-  Gauge,
   DollarSign,
-  Users,
+  Gauge,
+  Globe,
   HeartHandshake,
+  KeyRound,
+  Layers,
+  Network,
+  Server,
+  Shield,
+  Terminal,
+  Users,
+  Zap,
 }
 
 /**
@@ -52,7 +64,7 @@ export function getFeatureIcon(
   const Icon = ICON_MAP[iconName]
   if (!Icon) {
     // eslint-disable-next-line no-console
-    console.warn(`Icon "${iconName}" not found in icon map`)
+    console.warn(`Icon "${iconName}" missing in icon map`)
     return null
   }
   return <Icon className={className} />
