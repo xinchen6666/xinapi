@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
-import { cn } from '@/lib/utils'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 import type { RankingPeriod } from '../types'
 
@@ -34,60 +34,40 @@ type RankingsHeroProps = {
   onPeriodChange: (period: RankingPeriod) => void
 }
 
-/**
- * Hero strip for the rankings page. Intentionally minimal — title +
- * subtitle + period tabs only.
- */
 export function RankingsHero(props: RankingsHeroProps) {
   const { t } = useTranslation()
 
   return (
     <section className='space-y-5'>
       <div className='space-y-2'>
-        <h1 className='text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.15] font-bold tracking-tight'>
-          {t('Rankings')}
-        </h1>
-        <p className='text-muted-foreground/80 max-w-2xl text-sm'>
+        <h1 className='public-heading'>{t('Rankings')}</h1>
+        <p className='gateway-copy max-w-2xl text-sm leading-6 sm:text-base'>
           {t(
             'Discover the most-used models and rising vendors on the platform, updated from live usage data.'
           )}
         </p>
       </div>
 
-      {/* Underline tabs for period — clean and unobtrusive. */}
-      <div
-        role='tablist'
+      <ToggleGroup
         aria-label={t('Period')}
-        className='border-border/60 flex items-center border-b'
+        className='bg-background grid w-full grid-cols-4 rounded-[14px] border p-1 shadow-xs sm:flex sm:w-fit'
+        value={[props.period]}
+        spacing={1}
+        onValueChange={(values) => {
+          const selected = PERIODS.find((period) => period.id === values[0])
+          if (selected) props.onPeriodChange(selected.id)
+        }}
       >
-        {PERIODS.map((p) => {
-          const isActive = props.period === p.id
-          return (
-            <button
-              key={p.id}
-              role='tab'
-              type='button'
-              aria-selected={isActive}
-              onClick={() => props.onPeriodChange(p.id)}
-              className={cn(
-                'focus-visible:ring-ring/40 relative -mb-px rounded-sm px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
-                isActive
-                  ? 'text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {t(p.labelKey)}
-              <span
-                aria-hidden
-                className={cn(
-                  'bg-foreground absolute inset-x-3 -bottom-px h-[2px] rounded-full transition-opacity',
-                  isActive ? 'opacity-100' : 'opacity-0'
-                )}
-              />
-            </button>
-          )
-        })}
-      </div>
+        {PERIODS.map((period) => (
+          <ToggleGroupItem
+            key={period.id}
+            value={period.id}
+            className='text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground h-auto min-h-10 min-w-0 rounded-[10px] px-1 text-[13px] wrap-anywhere whitespace-normal sm:px-5 sm:text-sm'
+          >
+            {t(period.labelKey)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
     </section>
   )
 }

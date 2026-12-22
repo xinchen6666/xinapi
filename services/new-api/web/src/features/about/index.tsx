@@ -17,9 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Construction } from 'lucide-react'
+import { Network } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { RichContent } from '@/components/rich-content'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -33,17 +34,19 @@ function EmptyAboutState() {
   const currentYear = new Date().getFullYear()
 
   return (
-    <div className='flex min-h-[60vh] items-center justify-center p-8'>
-      <div className='max-w-2xl space-y-6 text-center'>
+    <div className='public-page flex min-h-[65svh] items-center justify-center rounded-[20px] border px-5 py-12 sm:px-10'>
+      <div className='max-w-2xl min-w-0 space-y-6 text-center wrap-anywhere'>
         <div className='flex justify-center'>
-          <Construction className='text-muted-foreground h-24 w-24' />
+          <Network
+            aria-hidden='true'
+            className='gateway-accent size-10'
+            strokeWidth={1.5}
+          />
         </div>
         <div className='space-y-2'>
-          <h2 className='text-2xl font-bold'>{t('No About Content Set')}</h2>
-          <p className='text-muted-foreground'>
-            {t(
-              'The administrator has not configured any about content yet. You can set it in the settings page, supporting HTML or URL.'
-            )}
+          <h1 className='public-heading'>{t('About')}</h1>
+          <p className='gateway-copy mx-auto max-w-lg text-base leading-7 text-balance'>
+            {t('home.features.dualPlane.desc')}
           </p>
         </div>
         <div className='space-y-4 text-sm'>
@@ -53,7 +56,7 @@ function EmptyAboutState() {
               href='https://github.com/QuantumNous/new-api'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className='gateway-accent underline-offset-4 hover:underline'
             >
               {t('https://github.com/QuantumNous/new-api')}
             </a>
@@ -63,7 +66,7 @@ function EmptyAboutState() {
               href='https://github.com/QuantumNous/new-api'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className='gateway-accent underline-offset-4 hover:underline'
             >
               {t('NewAPI')}
             </a>{' '}
@@ -72,7 +75,7 @@ function EmptyAboutState() {
               href='https://github.com/QuantumNous'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className='gateway-accent underline-offset-4 hover:underline'
             >
               {t('QuantumNous')}
             </a>{' '}
@@ -81,7 +84,7 @@ function EmptyAboutState() {
               href='https://github.com/songquanpeng/one-api'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className='gateway-accent underline-offset-4 hover:underline'
             >
               {t('One API')}
             </a>{' '}
@@ -90,7 +93,7 @@ function EmptyAboutState() {
               href='https://github.com/songquanpeng'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className='gateway-accent underline-offset-4 hover:underline'
             >
               {t('JustSong')}
             </a>
@@ -101,7 +104,7 @@ function EmptyAboutState() {
               href='https://github.com/QuantumNous/new-api/blob/main/LICENSE'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className='gateway-accent underline-offset-4 hover:underline'
             >
               {t('AGPL v3.0 License')}
             </a>
@@ -115,7 +118,7 @@ function EmptyAboutState() {
 
 export function About() {
   const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['about-content'],
     queryFn: async () => requireServerSuccess(await getAboutContent()),
   })
@@ -138,6 +141,14 @@ export function About() {
     )
   }
 
+  if (isError && !hasContent) {
+    return (
+      <PublicLayout>
+        <ErrorState onRetry={() => void refetch()} />
+      </PublicLayout>
+    )
+  }
+
   if (!hasContent) {
     return (
       <PublicLayout>
@@ -151,7 +162,7 @@ export function About() {
       <PublicLayout showMainContainer={false}>
         <iframe
           src={rawContent}
-          className='h-[calc(100vh-3.5rem)] w-full border-0'
+          className='mt-16 block h-[calc(100dvh-4rem)] w-full border-0'
           title={t('About')}
           sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts'
         />
@@ -166,7 +177,7 @@ export function About() {
           mode='html'
           htmlVariant='isolated'
           content={rawContent}
-          className='prose-neutral dark:prose-invert max-w-none'
+          className='prose-neutral dark:prose-invert max-w-none pt-16'
         />
       </PublicLayout>
     )
