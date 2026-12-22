@@ -2,7 +2,7 @@
 
 ## 当前：X15 首页与公共界面
 
-`task/X15-public-pages` 基于 [PR #31](https://github.com/xinchen6666/xinapi/pull/31) 整理首页、七语字典、公共导航、模型广场、排行榜和自定义页面布局。浏览器与构建结果见[首页与公共界面](worklog/X15.md#首页与公共界面)。合并代码和更新生产环境分别执行。
+[首页与公共界面 PR #32](https://github.com/xinchen6666/xinapi/pull/32) 基于 [PR #31](https://github.com/xinchen6666/xinapi/pull/31) 整理首页、七语字典、公共导航、模型广场、排行榜和自定义页面布局。浏览器与构建结果见[首页与公共界面](worklog/X15.md#首页与公共界面)。合并代码和更新生产环境分别执行。
 
 ## 历史：X15 优化汇总
 

@@ -477,6 +477,8 @@ E001–E006 是 X01 之前的历史证据，仅支持当时的工作与版本；
 - 实测浅深色切换、语言切换、手动切换协议、键盘导航、手风琴、手机菜单焦点返回、受限入口、成员与管理员快捷操作、模型搜索和清空、排行榜周期切换。Markdown、隔离 HTML、外链首页、自定义页脚和协议页均可显示。模型广场、排行榜、关于页模拟 503 后，在现有重试周期结束时点击重试可正常恢复。
 - 页面实拍：[原稿](evidence/x15-home-original.png)、[桌面](evidence/x15-home-desktop.png)、[深色](evidence/x15-home-night.png)、[手机](evidence/x15-home-mobile.png)、[菜单](evidence/x15-home-menu.png)、[模型广场](evidence/x15-home-models.png)、[排行榜](evidence/x15-home-rankings.png)。上述截图使用合成数据；修改导航、语言、首页配置或接口地址规则后复验相应路径。
 
+- 2026-12-22（Asia/Shanghai），lead 复审 [PR #32](https://github.com/xinchen6666/xinapi/pull/32)。配置同域的 `/guides/quickstart?lang=en#usage` 时，初版由前端路由接管，文档服务收到零次请求，页面显示 404。修订后使用浏览器原生文档链接。隔离 Chromium 实测桌面导航、首页操作区、手机菜单，分别打开同域与外部文档，共六次；查询参数和锚点保留，原页保持，默认文档及隐藏配置通过。修订版生产构建、类型、格式、lint 和 150 项既有前端回归通过。
+
 ## 未来记录模板
 
 每个run使用唯一证据ID，写：任务ID；checked_at（时区ISO时间）；执行者；证据种类；真实提交/工作区摘要；脱敏环境；实际命令/步骤；预期；实际；`passed/failed/partial/skipped/not_run`；本地持久证据路径；缺口；失效条件。未执行的命令只放计划，不放实际记录。

@@ -1,8 +1,8 @@
 # 项目进度
 
-目标：[xinchen6666/xinapi](https://github.com/xinchen6666/xinapi)，单机 Docker Compose。更新：2026-12-21（Asia/Shanghai）。**本表是 X 任务的唯一进度来源**；主干收拢与部署状态分别见[交接单](HANDOFF.md)。
+目标：[xinchen6666/xinapi](https://github.com/xinchen6666/xinapi)，单机 Docker Compose。更新：2026-12-22（Asia/Shanghai）。**本表是 X 任务的唯一进度来源**；主干收拢与部署状态分别见[交接单](HANDOFF.md)。
 
-X15 优化分支整合[页面与请求取消](worklog/X15-optimizations.md)、[来源准入缓存](worklog/X15-egress-admission.md)和[账号共用投影](worklog/X12.md#账号摘要共用字段与四种出口回归)。[汇总 PR #31](https://github.com/xinchen6666/xinapi/pull/31) 已合入 `main`。界面接续分支 `task/X15-public-pages` 见[首页与公共界面](worklog/X15.md#首页与公共界面)。
+X15 优化分支整合[页面与请求取消](worklog/X15-optimizations.md)、[来源准入缓存](worklog/X15-egress-admission.md)和[账号共用投影](worklog/X12.md#账号摘要共用字段与四种出口回归)。[汇总 PR #31](https://github.com/xinchen6666/xinapi/pull/31) 已合入 `main`。[公共界面 #32](https://github.com/xinchen6666/xinapi/pull/32) 见[首页与公共界面](worklog/X15.md#首页与公共界面)。
 
 | ID | 状态 | 负责人／工作域 | 最近事实或验收入口 |
 | --- | --- | --- | --- |

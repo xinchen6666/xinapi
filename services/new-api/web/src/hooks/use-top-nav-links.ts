@@ -97,9 +97,11 @@ export function useTopNavLinks(): TopNavLink[] {
   if (modules?.docs !== false) {
     const url =
       typeof status?.docs_link === 'string' ? status.docs_link.trim() : ''
-    const internal = /^\/(?![\\/])/.test(url)
-    const href = internal || isHttpUrl(url) ? url : 'https://docs.newapi.pro'
-    links.push({ module: 'docs', title: t('Docs'), href, external: !internal })
+    const rootRelative = /^\/(?![\\/])/.test(url)
+    const href =
+      rootRelative || isHttpUrl(url) ? url : 'https://docs.newapi.pro'
+    // Same-origin documentation may be served by the reverse proxy outside the SPA.
+    links.push({ module: 'docs', title: t('Docs'), href, external: true })
   }
 
   // About

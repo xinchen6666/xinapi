@@ -71,18 +71,12 @@ export function HeroButtons(props: HeroButtonsProps) {
           variant='ghost'
           className='text-muted-foreground hidden min-h-11 rounded-[12px] px-3 sm:inline-flex lg:max-xl:hidden'
           render={
-            docs.external ? (
-              <a href={docs.href} target='_blank' rel='noopener noreferrer' />
-            ) : (
-              <Link to={docs.href} />
-            )
+            <a href={docs.href} target='_blank' rel='noopener noreferrer' />
           }
         >
           <BookOpen className='size-4' aria-hidden='true' />
           {t('Docs')}
-          {docs.external && (
-            <ArrowUpRight className='size-3.5' aria-hidden='true' />
-          )}
+          <ArrowUpRight className='size-3.5' aria-hidden='true' />
         </Button>
       )}
     </div>
